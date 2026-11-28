@@ -61,13 +61,13 @@ object GlobalUnitEngine {
  fun relocate(atlas:GlobalAtlas,c:GlobalCampaign,id:Int,region:String):GlobalCampaign{
   GlobalLifeEngine.requireGovern(c)
   val unit=c.units.firstOrNull{it.id==id}?:error("编制不存在")
-  require(c.wars.none{id in it.participantIds}){"参战编制须等待战事结算"}
+  require(c.wars.none{id in it.participantIds}&&c.marches.none{it.unitId==id}){"参战或行军编制须等待完成或撤销行军"}
   require(unit.owner==c.home&&domestic(atlas,c,unit.region)&&domestic(atlas,c,region)&&unit.region!=region){"仅允许在本国有效区域间调整驻地"}
   return note(c.copy(units=c.units.map{if(it.id==id)it.copy(region=region)else it}),"【军政】${unit.name}调整游戏驻地。")
  }
  fun dismiss(c:GlobalCampaign,id:Int):GlobalCampaign{
   GlobalLifeEngine.requireGovern(c)
-  require(c.wars.none{id in it.participantIds}){"参战编制须等待战事结算"}
+  require(c.wars.none{id in it.participantIds}&&c.marches.none{it.unitId==id}){"参战或行军编制须等待完成或撤销行军"}
   require(c.units.any{it.id==id&&it.owner==c.home}){"编制不存在或无权操作"}
   return note(c.copy(units=c.units.filterNot{it.id==id}),"【军政】解除一项虚构编制。")
  }
@@ -81,7 +81,7 @@ object GlobalUnitEngine {
    if(funded)states[u.owner]=n.copy(treasury=n.treasury-2)
    u.copy(readiness=(u.readiness+if(funded)2 else -10).coerceIn(0,100))
   }
-  val result=c.copy(countries=states,units=updated)
+  val result=c.copy(countries=states,units=updated,marches=c.marches.filter{m->updated.any{it.id==m.unitId}})
   return if(kept.size<c.units.size)note(result,"【军政】驻地易主的编制已解除。")else result
  }
  fun verify(atlas:GlobalAtlas,c:GlobalCampaign){

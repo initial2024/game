@@ -43,6 +43,7 @@ object GlobalWarEngine{
   val owners=GlobalCampaignEngine.owners(atlas,c)
   if(u.owner!=attacker||owners[u.region]!=attacker)return "无权调动或驻地已易主"
   if(c.wars.any{unitId in it.participantIds})return "该编制已动员"
+  if(c.marches.any{it.unitId==unitId})return "该编制正在行军"
   if(u.readiness<30)return "战备不足30"
   if(u.region !in borders.neighbors(target))return "所选编制须驻扎在目标相邻的本国区域"
   return null

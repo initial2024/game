@@ -55,7 +55,7 @@ import kotlinx.coroutines.*
  fun select(s:AtlasSelection){
   val unit=movingUnit;val game=campaign
   if(unit!=null&&game!=null){val target=if(s.kind=="region")s.id else if(s.kind=="city")cities[s.id]?.regionId else null
-   if(target!=null&&regionOwner[target]==game.home&&game.units.any{it.id==unit&&it.owner==game.home&&it.region!=target}){if(game.wars.any{unit in it.participantIds})failure="该编制已动员"else{moveRegion=target;failure=""}}else if(target!=null&&regionOwner[target]!=game.home){val reason=GlobalWarEngine.problem(atlas,game,target,borders)?:GlobalWarEngine.unitProblem(atlas,game,target,unit,borders);if(reason==null){attackUnits=setOf(unit);confirmWar=target;movingUnit=null;failure=""}else failure=reason}else failure="请选择另一处本国驻地或相邻外国领地";return}
+   if(target!=null&&regionOwner[target]==game.home&&game.units.any{it.id==unit&&it.owner==game.home&&it.region!=target}){if(GlobalMarchEngine.locked(game,unit))failure="该编制已受命"else if(GlobalMarchEngine.route(atlas,game,unit,target,borders).isEmpty())failure="没有连续的本国陆地通路"else{moveRegion=target;failure=""}}else if(target!=null&&regionOwner[target]!=game.home){val reason=GlobalWarEngine.problem(atlas,game,target,borders)?:GlobalWarEngine.unitProblem(atlas,game,target,unit,borders);if(reason==null){attackUnits=setOf(unit);confirmWar=target;movingUnit=null;failure=""}else failure=reason}else failure="请选择另一处本国驻地或相邻外国领地";return}
   picked=s;selected=owner(s).orEmpty()
  }
  fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
@@ -68,9 +68,10 @@ import kotlinx.coroutines.*
    TextButton(onClick=onClose,enabled=!saving){Text("返回")}
   }
   campaign?.let{c->
-   Text("${c.era} · ${c.year}年 · 国库${c.countries.getValue(c.home).treasury}",modifier=Modifier.testTag("global-atlas-status"),style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+   Text("${c.era} · ${c.year}年${c.month+1}月 · 国库${c.countries.getValue(c.home).treasury}",modifier=Modifier.testTag("global-atlas-status"),style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-    Button(onClick={change{GlobalCampaignEngine.advance(atlas,c)}},enabled=!saving){Text("推进一年")}
+    Button(onClick={change{GlobalCampaignEngine.advanceMonth(atlas,c)}},enabled=!saving&&c.year<9999){Text("推进一月")}
+    TextButton(onClick={change{GlobalCampaignEngine.advance(atlas,c)}},enabled=!saving&&c.year<9999){Text("推进一年")}
     TextButton(onClick={movingUnit=null;select(AtlasSelection("country",c.home))},enabled=!saving){Text("本国政务")}
     TextButton(onClick={showWar=true},enabled=!saving){Text("战事 · ${c.wars.size}")}
     TextButton(onClick={showUnits=true},enabled=!saving){Text("军政")}
@@ -83,7 +84,7 @@ import kotlinx.coroutines.*
    }
   }?:Text("点选国家开始 · ${atlas.countries.size}国 · ${atlas.regions.size}区域 · 架空初始国情",style=MaterialTheme.typography.bodySmall)
   if(failure.isNotBlank())Text(failure,modifier=Modifier.testTag("global-atlas-error"),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,maxLines=2)
-  if(movingUnit!=null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("点本国调防 · 点外国预览争夺",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium);TextButton(onClick={movingUnit=null;moveRegion=null}){Text("取消调防")}}
+  if(movingUnit!=null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("点本国安排分段行军 · 点外国预览争夺",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium);TextButton(onClick={movingUnit=null;moveRegion=null}){Text("取消调防")}}
   Box(Modifier.weight(1f).fillMaxWidth()){
    AtlasMapSurface(atlas,regionOwner,home,selected,showCities,showUnitMarkers,campaign?.wars?.map{it.target}?.toSet().orEmpty(),campaign?.units.orEmpty(),camera,::select,Modifier.fillMaxSize(),campaign,layer,showNames,movingUnit)
    Surface(Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(6.dp),color=Color(0xD921323B),shape=MaterialTheme.shapes.small){
@@ -114,7 +115,7 @@ import kotlinx.coroutines.*
   }
  }},confirmButton={TextButton(onClick={showSearch=false}){Text("关闭")}})
  if(moveRegion!=null&&movingUnit!=null)campaign?.let{game->val dest=moveRegion!!;val unit=movingUnit!!
-  AlertDialog(onDismissRequest={moveRegion=null},title={Text("确认地图调防")},text={Text("${game.units.firstOrNull{it.id==unit}?.name?:"部队"} → ${regions[dest]?.sourceName?.ifBlank{dest}?:dest}。仅调整本国编制驻地，不等同于攻占领土。")},confirmButton={TextButton(onClick={change{GlobalUnitEngine.relocate(atlas,game,unit,dest)};moveRegion=null;movingUnit=null},enabled=!saving){Text("确认调防")}},dismissButton={TextButton(onClick={moveRegion=null}){Text("取消")}})
+  AlertDialog(onDismissRequest={moveRegion=null},title={Text("确认地图调防")},text={Text("${game.units.firstOrNull{it.id==unit}?.name?:"部队"} → ${regions[dest]?.sourceName?.ifBlank{dest}?:dest}。预计${GlobalMarchEngine.route(atlas,game,unit,dest,borders).size}个月，每月通过一个相邻本国区域。")},confirmButton={TextButton(onClick={change{GlobalMarchEngine.order(atlas,game,unit,dest)};moveRegion=null;movingUnit=null},enabled=!saving){Text("确认调防")}},dismissButton={TextButton(onClick={moveRegion=null}){Text("取消")}})
  }
  if(showCivic)campaign?.let{game->
   val n=game.countries.getValue(game.home);val civic=game.civic
@@ -175,10 +176,11 @@ import kotlinx.coroutines.*
    Button(onClick={change{GlobalUnitEngine.create(atlas,game,station,unitName.trim())}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[station]==game.home&&GlobalLifeEngine.nameValid(unitName.trim())&&game.units.count{it.owner==game.home}<20&&(GlobalCampaignEngine.perk(game,"FREE_BUILD")||n.treasury>=GlobalUnitEngine.cost)){Text("建立编制")}
    game.units.filter{it.owner==game.home}.forEach{unit->
     HorizontalDivider();Text("${unit.name} · ${regions[unit.region]?.sourceName?:unit.region} · 状态${unit.readiness}")
-    TextButton(onClick={movingUnit=unit.id;showUnits=false;picked=null;failure=""},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[unit.region]==game.home&&game.wars.none{unit.id in it.participantIds}){Text("地图选择调防／进攻")}
-    TextButton(onClick={change{GlobalUnitEngine.relocate(atlas,game,unit.id,station)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[station]==game.home&&station!=unit.region&&regionOwner[unit.region]==game.home){Text("调整至所选驻地")}
+    TextButton(onClick={movingUnit=unit.id;showUnits=false;picked=null;failure=""},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[unit.region]==game.home&&!GlobalMarchEngine.locked(game,unit.id)){Text("地图选择调防／进攻")}
+    TextButton(onClick={change{GlobalMarchEngine.order(atlas,game,unit.id,station)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[station]==game.home&&station!=unit.region&&regionOwner[unit.region]==game.home&&!GlobalMarchEngine.locked(game,unit.id)){Text("行军至所选驻地")}
+    game.marches.firstOrNull{it.unitId==unit.id}?.let{march->Text("行军中 · 剩余${march.remaining.size}月");TextButton(onClick={change{GlobalMarchEngine.cancel(game,unit.id)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)){Text("撤销行军")}}
     var confirm by remember(unit.id){mutableStateOf(false)}
-    if(!confirm)TextButton(onClick={confirm=true},enabled=!saving&&GlobalLifeEngine.canGovern(game)){Text("解除编制")}else{TextButton(onClick={change{GlobalUnitEngine.dismiss(game,unit.id)};confirm=false},enabled=!saving){Text("确认解除")};TextButton(onClick={confirm=false}){Text("取消")}}
+    if(!confirm)TextButton(onClick={confirm=true},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&!GlobalMarchEngine.locked(game,unit.id)){Text("解除编制")}else{TextButton(onClick={change{GlobalUnitEngine.dismiss(game,unit.id)};confirm=false},enabled=!saving){Text("确认解除")};TextButton(onClick={confirm=false}){Text("取消")}}
    }
    if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
   }},confirmButton={TextButton(onClick={showUnits=false},enabled=!saving){Text("关闭")}})

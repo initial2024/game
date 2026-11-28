@@ -68,6 +68,29 @@ class GlobalWarTest{
   assertTrue(next.units.all{it.region=="rb"&&it.readiness==37})
   GlobalCampaignEngine.verify(atlas,next,hash)
  }
+ @Test fun monthlyMarchProgressAndCancellation(){
+  var c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42,true)
+  c=GlobalCampaignEngine.annexRegion(atlas,c,"rb")
+  c=GlobalCampaignEngine.annexRegion(atlas,c,"rc")
+  c=GlobalUnitEngine.create(atlas,c,"ra","行军队")
+  val id=c.units.single().id
+  val order=GlobalMarchEngine.order(atlas,c,id,"rc")
+  assertEquals(listOf("rb","rc"),order.marches.single().remaining)
+  assertEquals("ra",order.units.single().region)
+  assertFails{GlobalUnitEngine.dismiss(order,id)}
+  val first=GlobalCampaignEngine.advanceMonth(atlas,order)
+  assertEquals(1,first.month);assertEquals("rb",first.units.single().region)
+  assertEquals(listOf("rc"),first.marches.single().remaining)
+  assertEquals("rb",GlobalMarchEngine.cancel(first,id).units.single().region)
+  val second=GlobalCampaignEngine.advanceMonth(atlas,first)
+  assertEquals(2,second.month);assertEquals("rc",second.units.single().region);assertTrue(second.marches.isEmpty())
+  GlobalCampaignEngine.verify(atlas,second,hash)
+  var monthly=order
+  repeat(12){monthly=GlobalCampaignEngine.advanceMonth(atlas,monthly)}
+  assertEquals(GlobalCampaignEngine.advance(atlas,order),monthly)
+  assertEquals(1001,monthly.year);assertEquals(0,monthly.month)
+  GlobalCampaignEngine.verify(atlas,monthly,hash)
+ }
  @Test fun nonRulerAndPopulationPerk(){
   val c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42,true)
   val doubled=GlobalCampaignEngine.powerUp(c,"POPULATION");assertEquals(c.countries.getValue("a").population*2,doubled.countries.getValue("a").population)
