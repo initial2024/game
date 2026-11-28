@@ -36,7 +36,7 @@ object GlobalWarEngine{
  private const val historyLimit=128
  private fun note(c:GlobalCampaign,s:String)=c.copy(notes=(c.notes+s).takeLast(32))
  private fun busy(c:GlobalCampaign,id:String)=c.wars.any{it.attacker==id||it.defender==id}||c.seaConflict?.let{it.attacker==id||it.defender==id}==true
- private fun relation(c:GlobalCampaign,a:String,b:String)=when{a==c.home->c.diplomacy[b]?:50;b==c.home->c.diplomacy[a]?:50;else->50}
+ private fun relation(c:GlobalCampaign,a:String,b:String)=when{a==c.home->c.diplomacy[b]?:50;b==c.home->c.diplomacy[a]?:50;else->GlobalNpcEngine.relation(c,a,b)}
  private fun strength(n:GlobalCountryState)=n.stability+n.prosperity+(n.population/20000).coerceAtMost(100).toInt()+(n.treasury/20).coerceAtMost(100).toInt()
  fun unitProblem(atlas:GlobalAtlas,c:GlobalCampaign,target:String,unitId:Int,borders:GlobalBorderIndex=GlobalBorderIndex(atlas),attacker:String=c.home):String?{
   val u=c.units.firstOrNull{it.id==unitId}?:return "编制不存在"
@@ -95,7 +95,8 @@ object GlobalWarEngine{
   val defender=GlobalCampaignEngine.owners(atlas,c).getValue(target);val n=c.countries.getValue(attacker)
   val diplomacy=when{attacker==c.home->c.diplomacy+(defender to 0);defender==c.home->c.diplomacy+(attacker to 0);else->c.diplomacy}
   val route=if(borders.reaches(GlobalCampaignEngine.owners(atlas,c),attacker,target))null else landingRoute(atlas,c,attacker,target)
-  return note(c.copy(seaAccess=if(route!=null)null else c.seaAccess,wars=c.wars+GlobalWar(attacker,defender,target,c.year,route,ids.firstOrNull(),ids.drop(1)),countries=c.countries+(attacker to n.copy(treasury=n.treasury-fee)),diplomacy=diplomacy),"【战事】${n.name}已支付动员费$fee，下一年结算领地争夺。")
+  val mobilized=c.copy(seaAccess=if(route!=null)null else c.seaAccess,wars=c.wars+GlobalWar(attacker,defender,target,c.year,route,ids.firstOrNull(),ids.drop(1)),countries=c.countries+(attacker to n.copy(treasury=n.treasury-fee)),diplomacy=diplomacy)
+  return note(GlobalNpcEngine.recordConflict(mobilized,attacker,defender),"【战事】${n.name}已支付动员费$fee，下一年结算领地争夺。")
  }
  fun declare(atlas:GlobalAtlas,c:GlobalCampaign,target:String,unitId:Int?=null):GlobalCampaign{
   return declareGroup(atlas,c,target,listOfNotNull(unitId))

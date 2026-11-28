@@ -93,6 +93,7 @@ class GlobalWarTest{
  }
  @Test fun negotiatedTruceLocksWarsAndReleasesUnits(){
   var c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42)
+  c=c.copy(countries=c.countries+("a" to c.countries.getValue("a").copy(treasury=500)))
   c=GlobalUnitEngine.create(atlas,c,"ra","前锋")
   val id=c.units.single().id
   val war=GlobalWarEngine.declare(atlas,c,"rb",id)

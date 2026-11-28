@@ -1,0 +1,79 @@
+package cn.chronicle.core
+
+import kotlinx.serialization.Serializable
+
+@Serializable data class GlobalForeignRelation(val first:String,val second:String,val affinity:Int=50)
+object GlobalNpcEngine {
+ private const val limit=256
+ fun pair(a:String,b:String)=minOf(a,b) to maxOf(a,b)
+ fun relation(c:GlobalCampaign,a:String,b:String):Int{
+  if(a==b)return 100
+  if(a==c.home)return c.diplomacy[b]?:50
+  if(b==c.home)return c.diplomacy[a]?:50
+  val key=pair(a,b)
+  return c.foreignRelations.firstOrNull{it.first==key.first&&it.second==key.second}?.affinity?:50
+ }
+ fun setAutonomy(c:GlobalCampaign,enabled:Boolean)=c.copy(autonomousWorld=enabled,notes=(c.notes+if(enabled)"【世界】已启用扩展NPC自主发展。" else "【世界】已暂停扩展NPC自主发展。").takeLast(32))
+ private fun write(c:GlobalCampaign,a:String,b:String,affinity:Int):GlobalCampaign{
+  if(a==b||a==c.home||b==c.home)return c
+  val key=pair(a,b)
+  val kept=c.foreignRelations.filterNot{it.first==key.first&&it.second==key.second}
+  if(kept.size==limit)return c
+  return c.copy(foreignRelations=(kept+GlobalForeignRelation(key.first,key.second,affinity.coerceIn(0,100))).sortedWith(compareBy<GlobalForeignRelation>{it.first}.thenBy{it.second}))
+ }
+ fun recordConflict(c:GlobalCampaign,a:String,b:String)=if(c.autonomousWorld)write(c,a,b,0)else c
+ private fun busy(c:GlobalCampaign,a:String,b:String)=c.wars.any{pair(it.attacker,it.defender)==pair(a,b)}||c.seaConflict?.let{pair(it.attacker,it.defender)==pair(a,b)}==true
+ fun advance(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
+  if(!c.autonomousWorld)return c
+  val owners=GlobalCampaignEngine.owners(atlas,c);val index=GlobalBorderIndex(atlas)
+  val owned=owners.entries.groupBy({it.value},{it.key})
+  val pairs=linkedSetOf<Pair<String,String>>()
+  val frontier=mutableMapOf<String,MutableSet<String>>()
+  for((region,owner) in owners.toSortedMap())for(neighbor in index.neighbors(region)){
+   val other=owners[neighbor]?:continue
+   if(other==owner)continue
+   frontier.getOrPut(owner){linkedSetOf()}.add(region)
+   if(owner!=c.home&&other!=c.home)pairs.add(pair(owner,other))
+  }
+  var x=c
+  val states=c.countries.toMutableMap()
+  val units=c.units.toMutableList();var nextId=c.nextUnitId
+  var recruitment=0;var trades=0;var diplomacy=0;var total=0L
+  // Bounded, deterministic expansion. Rotate the candidate order each year for fairness.
+  val ids=states.keys.sorted()
+  val offset=if(ids.isEmpty())0 else Math.floorMod(c.year,ids.size)
+  for(id in ids.drop(offset)+ids.take(offset)){
+   if(id==c.home||recruitment>=4||units.size>=256||nextId==Int.MAX_VALUE)continue
+   val n=states.getValue(id);val regions=owned[id].orEmpty()
+   val count=units.count{it.owner==id}
+   if(n.stability<65||n.treasury<250||count>=minOf(4,regions.size)||frontier[id].isNullOrEmpty())continue
+   val station=frontier.getValue(id).sorted().minByOrNull{region->units.count{it.owner==id&&it.region==region}}?:continue
+   units.add(GlobalUnit(nextId,id,"边疆编制$nextId",station,50))
+   nextId++;states[id]=n.copy(treasury=n.treasury-GlobalUnitEngine.cost);recruitment++
+  }
+  val sortedPairs=pairs.sortedWith(compareBy<Pair<String,String>>{it.first}.thenBy{it.second})
+  val start=if(sortedPairs.isEmpty())0 else Math.floorMod(c.year,sortedPairs.size)
+  for(key in (sortedPairs.drop(start)+sortedPairs.take(start)).take(24)){
+   val (a,b)=key
+   if(busy(c,a,b))continue
+   val an=states.getValue(a);val bn=states.getValue(b)
+   if(an.stability<45||bn.stability<45)continue
+   val old=relation(x,a,b)
+   val new=(old+2).coerceAtMost(100)
+   val before=x.foreignRelations
+   x=write(x,a,b,new);if(x.foreignRelations!=before)diplomacy++
+   if(relation(x,a,b)<60||trades>=12)continue
+   val gain=2L+minOf(an.prosperity,bn.prosperity)/20
+   states[a]=an.copy(treasury=(an.treasury+gain).coerceAtMost(100000000000L))
+   states[b]=bn.copy(treasury=(bn.treasury+gain).coerceAtMost(100000000000L))
+   trades++;total+=gain*2
+  }
+  x=x.copy(countries=states,units=units,nextUnitId=nextId)
+  if(recruitment==0&&diplomacy==0&&trades==0)return x
+  return x.copy(notes=(x.notes+"【世界】NPC新建编制$recruitment，外交变化$diplomacy，跨境贸易$trades项，合计收益$total。").takeLast(32))
+ }
+ fun verify(c:GlobalCampaign){
+  require(c.foreignRelations.size<=limit&&c.foreignRelations.map{it.first to it.second}.distinct().size==c.foreignRelations.size)
+  require(c.foreignRelations.all{it.first<it.second&&it.first!=c.home&&it.second!=c.home&&it.first in c.countries&&it.second in c.countries&&it.affinity in 0..100})
+ }
+}

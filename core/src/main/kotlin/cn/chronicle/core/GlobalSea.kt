@@ -42,7 +42,7 @@ object GlobalSeaEngine {
   require(c.wars.none{it.attacker in listOf(pair.first,pair.second)||it.defender in listOf(pair.first,pair.second)}){"相关国家已有陆地战事"}
   return note(c.copy(seaConflict=GlobalSeaConflict(route,pair.first,pair.second,c.year),countries=c.countries+(c.home to n.copy(treasury=n.treasury-30)),diplomacy=c.diplomacy+(pair.second to 0)),"【海战】模拟舰队争端已动员，下一年结算。")
  }
- fun advance(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
+ fun advance(atlas:GlobalAtlas,c:GlobalCampaign,blockedTradePairs:Set<Pair<String,String>> = emptySet()):GlobalCampaign{
   var x=c;val conflict=c.seaConflict
   val states=c.countries.toMutableMap()
   // Autonomous fleet investment is limited to registered fictional maritime participants.
@@ -51,7 +51,7 @@ object GlobalSeaEngine {
   var income=0L
   for(route in c.seaRoutes){
    val pair=owners(atlas,c,route)?:continue
-   if(pair.first!=c.home||pair.second==c.home||(c.diplomacy[pair.second]?:50)<50||conflict?.let{it.attacker==pair.first&&it.defender==pair.second||it.attacker==pair.second&&it.defender==pair.first}==true||c.wars.any{it.attacker==pair.first&&it.defender==pair.second||it.attacker==pair.second&&it.defender==pair.first})continue
+   if(pair.first!=c.home||pair.second==c.home||(c.diplomacy[pair.second]?:50)<50||GlobalNpcEngine.pair(pair.first,pair.second) in blockedTradePairs||conflict?.let{it.attacker==pair.first&&it.defender==pair.second||it.attacker==pair.second&&it.defender==pair.first}==true||c.wars.any{it.attacker==pair.first&&it.defender==pair.second||it.attacker==pair.second&&it.defender==pair.first})continue
    val a=states.getValue(pair.first);val b=states.getValue(pair.second)
    val gain=5L+minOf(a.fleet,b.fleet).toLong()+minOf(a.technology["航运"]?:0,b.technology["航运"]?:0)
    states[pair.first]=a.copy(treasury=(a.treasury+gain).coerceAtMost(100000000000L))

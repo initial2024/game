@@ -69,7 +69,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
  val dialogOpen=showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
  LaunchedEffect(dialogOpen){if(dialogOpen)playing=false}
- LaunchedEffect(hash,playing,speed){if(playing)while(isActive){delay(1800L/speed);val current=campaign;if(current==null||current.year>=9999){playing=false;break};if(!saving&&!dialogOpen&&playing)change(auto=true){GlobalCampaignEngine.advanceMonth(atlas,current)}}}
+ LaunchedEffect(hash,playing,speed,dialogOpen){if(playing)while(isActive){delay(1800L/speed);val current=campaign;if(current==null||current.year>=9999){playing=false;break};if(!saving&&!dialogOpen&&playing)change(auto=true){GlobalCampaignEngine.advanceMonth(atlas,current)}}}
  val regionCounts=remember(regionOwner){regionOwner.values.groupingBy{it}.eachCount()}
  val cityCounts=remember(atlas,regionOwner){atlas.cities.mapNotNull{regionOwner[it.regionId]}.groupingBy{it}.eachCount()}
  Column(Modifier.fillMaxSize().padding(horizontal=8.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
@@ -93,6 +93,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     TextButton(onClick={showDevelopment=true},enabled=!saving){Text("科技")}
     TextButton(onClick={showSea=true},enabled=!saving){Text("海贸与舰队")}
     TextButton(onClick={showChronicle=true},enabled=!saving){Text("史册与AI")}
+    TextButton(onClick={change{GlobalNpcEngine.setAutonomy(c,!c.autonomousWorld)}},enabled=!saving){Text(if(c.autonomousWorld)"自主世界：开" else "自主世界：关")}
     if(c.powerFantasy)TextButton(onClick={showPerks=true},enabled=!saving){Text("爽文特权设置")}
    }
   }?:Text("点选国家开始 · ${atlas.countries.size}国 · ${atlas.regions.size}区域 · 架空初始国情",style=MaterialTheme.typography.bodySmall)
@@ -251,7 +252,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    Text("同一交战双方最多三条独立战线，额外战线须有独立编制；年末按稳定顺序结算。尚无最后领地吞并。",style=MaterialTheme.typography.bodySmall)
    if(game.wars.isEmpty())Text("暂无进行中战事")
    game.wars.forEach{w->Text("${countryName(w.attacker)} / ${countryName(w.defender)} · ${regions[w.target]?.sourceName?:w.target} · ${w.participantIds.size}支编制 · 距年末${12-game.month}月")}
-   val opponents=(game.wars.flatMap{listOf(it.attacker to it.defender,it.defender to it.attacker)}+listOfNotNull(game.seaConflict?.let{it.attacker to it.defender})).filter{it.first==game.home}.map{it.second}.distinct()
+   val opponents=(game.wars.flatMap{listOf(it.attacker to it.defender,it.defender to it.attacker)}+game.seaConflict?.let{listOf(it.attacker to it.defender,it.defender to it.attacker)}.orEmpty()).filter{it.first==game.home}.map{it.second}.distinct()
    opponents.forEach{opponent->var confirmPeace by remember(opponent){mutableStateOf(false)};val reason=GlobalPeaceEngine.problem(game,opponent);if(!confirmPeace)OutlinedButton(onClick={confirmPeace=true},enabled=!saving&&reason==null){Text("与${countryName(opponent)}议和 · 40")}else{Text("支付40，双方所有未结算战线停止、动员费不退、现有领土不变。");TextButton(onClick={change{GlobalPeaceEngine.negotiate(game,opponent)};confirmPeace=false},enabled=!saving&&reason==null){Text("确认议和")};TextButton(onClick={confirmPeace=false}){Text("取消")}}}
    game.truces.filter{it.first==game.home||it.second==game.home}.forEach{t->Text("停战：${countryName(if(t.first==game.home)t.second else t.first)} · 至${t.untilYear}年初")}
    game.warHistory.asReversed().take(12).forEach{w->HorizontalDivider();Text("${w.year}年 · ${countryName(w.attacker)} / ${countryName(w.defender)}");Text(w.result,style=MaterialTheme.typography.bodySmall)}
@@ -355,7 +356,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     if(s.kind!="country")TextButton(onClick={select(AtlasSelection("country",id))}){Text("打开所属国家")}
     OutlinedButton(onClick={selected=id;tab="城市";query="";picked=null;showSearch=true}){Text("查看所属城市")}
    }
-   Text("全球纪年独立于原存档。现阶段支持财政、城市发展与双边关系；爽文领土接管为直接沙盒操作，尚非战争模拟；人物独立生涯已接入；普通战争已支持陆地接壤与年度结算；海战为架空航线上的舰队结算，完整历史制度仍待扩展。",style=MaterialTheme.typography.bodySmall)
+   Text("全球纪年支持月度行军、年度多战线结算、议和、贸易与人物生涯。自主世界可让NPC主动建立边疆编制、发展相邻外交与贸易。所有初始国情、贸易和军事参数均为架空游戏数值。",style=MaterialTheme.typography.bodySmall)
    if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
   }},confirmButton={TextButton(onClick={picked=null}){Text("关闭")}})
  }
