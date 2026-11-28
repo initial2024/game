@@ -122,7 +122,7 @@ class ModelManager(private val app:Context) {
    val temp=File(root,"import.part")
    try {
     app.contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use {out->val buffer=ByteArray(65536);var total=0L;while(true){val n=input.read(buffer);if(n<0)break;total+=n;require(total<=MAX_SIZE){"模型超过 8 GiB 上限"};out.write(buffer,0,n)}} }?:error("无法打开所选文件")
-    checkHeader(temp);val digest=hash(temp);require(temp.renameTo(model)){"无法保存模型"};prefs.edit().putString("sha",digest).putString("active","本地导入模型").remove("active-spec").apply();update("导入完成；兼容性以实际加载为准")
+    checkHeader(temp);GgufPreflight.checkEngine(GgufPreflight.inspect(temp),BuildConfig.EXPERIMENTAL_ENGINE);val digest=hash(temp);require(temp.renameTo(model)){"无法保存模型"};prefs.edit().putString("sha",digest).putString("active","本地导入模型").remove("active-spec").apply();update("导入完成；兼容性以实际加载为准")
    } finally {temp.delete()}
   }} catch(e:Exception){update("导入失败：${e.message}")}}
  }
@@ -148,10 +148,11 @@ class ModelManager(private val app:Context) {
   update("正在校验已安装模型…",true)
   try {
    require(model.isFile){"尚未安装模型，请打开模型设置下载或导入 GGUF"}
-   checkHeader(model);require(hash(model){caller.ensureActive()}==prefs.getString("sha","")){"模型已被修改或损坏，拒绝加载；请重新下载或导入"}
+   checkHeader(model);val meta=GgufPreflight.inspect(model);GgufPreflight.checkEngine(meta,BuildConfig.EXPERIMENTAL_ENGINE);require(hash(model){caller.ensureActive()}==prefs.getString("sha","")){"模型已被修改或损坏，拒绝加载；请重新下载或导入"}
    val info=ActivityManager.MemoryInfo();(app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
-   require(!info.lowMemory && info.availMem>model.length()+350L*1024*1024){"可用内存不足，继续使用规则模式"}
-   val ctx=minOf(contextLimit,if(info.availMem<2L*1024*1024*1024) 768 else 2048)
+   val requested=minOf(contextLimit,if(info.availMem<2L*1024*1024*1024)768 else 2048)
+   val ctx=listOf(requested,1024,768,512).distinct().filter{it<=requested}.firstOrNull{!info.lowMemory&&info.availMem>GgufPreflight.memoryBudget(meta.fileBytes,meta.moe,it)}
+   require(ctx!=null){"可用内存不足（按完整权重与缓存预算），继续使用规则模式"}
    caller.ensureActive();update("正在自动加载本地模型…",true)
    val start=System.nanoTime()
    // JNI can block while mmap/context allocation runs. Keep cancellation asserted even
@@ -161,8 +162,8 @@ class ModelManager(private val app:Context) {
     caller.ensureActive();nativeStarted=true
     require(NativeBridge.load(model.path,threads.coerceAtMost(Runtime.getRuntime().availableProcessors().coerceAtLeast(1)),ctx)){"模型架构不兼容或加载失败"}
     caller.ensureActive()
-   }finally {watcher.cancel()}
-   activeContext=ctx;mutable.value=mutable.value.copy(loaded=true);update("已加载 · 上下文 $ctx · ${"%.1f".format((System.nanoTime()-start)/1e9)} 秒")
+   }finally {withContext(NonCancellable){watcher.cancelAndJoin()}}
+   activeContext=ctx;mutable.value=mutable.value.copy(loaded=true);update("已加载 · ${meta.architecture} · 上下文 $ctx · ${"%.1f".format((System.nanoTime()-start)/1e9)} 秒")
   }catch(e:Throwable){
    if(nativeStarted)runCatching{NativeBridge.unload()}
    mutable.value=mutable.value.copy(loaded=false)
