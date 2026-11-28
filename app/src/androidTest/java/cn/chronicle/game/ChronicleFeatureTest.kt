@@ -21,6 +21,7 @@ class ChronicleFeatureTest {
   if(!vm.state.value.paused)vm.toggleClock()
   compose.waitUntil(15000){compose.onAllNodes(hasTestTag("world-header") and hasText(vm.state.value.world!!.name,substring=true)).fetchSemanticsNodes().size==1}
   if(!vm.state.value.world!!.chronicle.enabled){val w=vm.state.value.world!!;vm.submit(listOf(Command("CONTENT_ENABLE",mode="自由",level=1)),w.revision);compose.waitUntil(15000){!vm.state.value.busy&&vm.state.value.world!!.chronicle.enabled}}
+  compose.onNodeWithTag("nav-0").performClick()
   click("案簿");compose.onNodeWithText("地方陈情案簿").assertExists()
   val w=vm.state.value.world!!;vm.submit(listOf(Command("CASE_REQUEST")),w.revision);compose.waitUntil(10000){!vm.state.value.busy&&vm.state.value.world!!.pending.any {it.command.type=="CASE_REQUEST"}}
   val ctx=InstrumentationRegistry.getInstrumentation().targetContext

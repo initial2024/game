@@ -121,6 +121,7 @@ class ScreenTest {
   compose.onAllNodes(isToggleable()).onFirst().performScrollTo().performClick() // Exercise free play; guided auto-pause is tested separately.
   compose.onNodeWithText("建立国家").performClick()
   compose.waitUntil(30000){vm.state.value.world!=null && !vm.state.value.busy && (!hadWorld || vm.state.value.slot!=previousSlot)}
+  compose.onNodeWithTag("nav-0").performClick()
   fun pause() {if(!vm.state.value.paused)compose.onNodeWithTag("clock-toggle").performClick()}
   fun choose(label:String) {compose.onNodeWithText(label).performScrollTo().performClick();compose.waitUntil(10000){compose.onAllNodesWithText("确认执行").fetchSemanticsNodes().isNotEmpty()};compose.onNodeWithText("确认执行").performClick();compose.waitUntil(10000){!vm.state.value.busy}}
   fun until(test:(World)->Boolean) {if(vm.state.value.paused)compose.onNodeWithTag("clock-toggle").performClick();compose.waitUntil(60000){vm.state.value.world?.let(test)==true};pause()}
@@ -150,6 +151,8 @@ class ScreenTest {
   if(compose.onAllNodesWithText("开启纪年").fetchSemanticsNodes().isNotEmpty()) {
    compose.onNodeWithText("开启纪年").performClick();compose.onNodeWithText("建立国家").performClick()
   }
+  compose.waitUntil(30000){vm.state.value.world!=null&&!vm.state.value.busy}
+  compose.onNodeWithTag("nav-0").performClick()
   compose.onNodeWithText("纪事",useUnmergedTree=true).performScrollTo().performClick()
   compose.onNode(hasText("御前纪事") or hasText("行旅札记")).assertIsDisplayed();screenshot("story")
   compose.onNodeWithText("行动",useUnmergedTree=true).performScrollTo().performClick()

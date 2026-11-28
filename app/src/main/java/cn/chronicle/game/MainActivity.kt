@@ -60,8 +60,8 @@ class MainActivity:ComponentActivity() {
  val prefs=remember { ctx.getSharedPreferences("appearance",0) }
  var theme by rememberSaveable { mutableIntStateOf(prefs.getInt("theme",0)) }
  var scale by rememberSaveable { mutableFloatStateOf(prefs.getFloat("scale",1f)) }
- var tab by rememberSaveable { mutableIntStateOf(0) }
- var openMapOnWorld by rememberSaveable { mutableStateOf(false) }
+ var tab by rememberSaveable { mutableIntStateOf(4) }
+ var regionRequest by rememberSaveable { mutableIntStateOf(-1) }
  var new by rememberSaveable { mutableStateOf(false) }
  val planState=remember(ui.slot) { mutableStateOf<Preview?>(null) }; var plan by planState; var expected by remember(ui.slot) { mutableLongStateOf(0) };var decreePerson by remember(ui.slot) {mutableStateOf<Int?>(null)};var decreeText by remember(ui.slot) {mutableStateOf("")};var planSlot by remember(ui.slot) {mutableIntStateOf(0)}
  LaunchedEffect(ui.world==null) { if(ui.world==null)planState.value=null }
@@ -78,24 +78,27 @@ class MainActivity:ComponentActivity() {
    LaunchedEffect(planState.value) {android.util.Log.i("ChronicleOrder","confirmation effect present=${planState.value!=null} identity=${System.identityHashCode(planState)} slot=${ui.slot}");if(planState.value!=null)android.util.Log.i("ChronicleOrder","native confirmation composed commands=${planState.value!!.commands.map {it.type}} slot=${ui.slot}") }
    val pageState=rememberSaveableStateHolder()
    Scaffold(bottomBar={
-    NavigationBar(containerColor=MaterialTheme.colorScheme.surface) { listOf("剧情" to Icons.Outlined.AutoStories,"朝政" to Icons.Outlined.AccountBalance,"世界" to Icons.Outlined.Public,"档案" to Icons.Outlined.Inventory2).forEachIndexed { i,(s,icon) -> NavigationBarItem(modifier=Modifier.testTag("nav-$i"),selected=tab==i,onClick={tab=i},icon={Icon(icon,s)},label={Text(s)},enabled=ui.ready&&ui.world!=null&&!ui.busy) } }
+    NavigationBar(containerColor=MaterialTheme.colorScheme.surface) { listOf(4 to ("地图" to Icons.Outlined.Map),0 to ("剧情" to Icons.Outlined.AutoStories),1 to ("朝政" to Icons.Outlined.AccountBalance),2 to ("世界" to Icons.Outlined.Public),3 to ("档案" to Icons.Outlined.Inventory2)).forEach { (i,pair) -> val (s,icon)=pair; NavigationBarItem(modifier=Modifier.testTag("nav-$i"),selected=tab==i,onClick={tab=i},icon={Icon(icon,s)},label={Text(s)},enabled=ui.ready&&ui.world!=null&&!ui.busy) } }
    }) { padding ->
     Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
+     val w=ui.world
+     if(tab!=4||w==null){
      Row(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
       Icon(Icons.Outlined.Landscape,"山河纪年",tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(30.dp));Spacer(Modifier.width(10.dp))
       Column(Modifier.weight(1f)) { Text("山 河 纪 年",style=MaterialTheme.typography.titleLarge,fontFamily=FontFamily.Serif); Text(ui.world?.let { "${it.name}  /  ${it.date}" }?:"CHRONICLE AI · 离线历史策略",modifier=Modifier.testTag("world-header"),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary) }
       if(ui.busy) CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)
      }
      HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.4f))
-     val w=ui.world
      if(w!=null) ChronicleClockHud(w,ui,vm)
      if(ui.message.isNotBlank()) Surface(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.secondaryContainer) {Row(Modifier.padding(start=16.dp),verticalAlignment=Alignment.CenterVertically) {Text(ui.message,Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall);TextButton(onClick={showMessage=true}){Text("详情")};IconButton(onClick={vm.message("")}){Icon(Icons.Outlined.Close,"关闭反馈")}}}
+     }
      if(!ui.ready) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
      else if(w==null) Welcome { new=true }
      else pageState.SaveableStateProvider(tab) { when(tab) {
-      0 -> Story(w,ui,vm,::ask,{ preview -> expected=w.revision;plan=preview },{ openMapOnWorld=true;tab=2 })
+      0 -> Story(w,ui,vm,::ask,{ preview -> expected=w.revision;plan=preview },{ tab=4 })
       1 -> Court(w,::ask,vm)
-      2 -> WorldPage(w,ui.slot,vm,::ask,openMapOnWorld){ openMapOnWorld=false }
+      2 -> WorldPage(w,ui.slot,vm,::ask,requestedRegion=regionRequest,onRegionConsumed={regionRequest=-1})
+      4 -> WorldMapScreen(w,ui.slot,{tab=2},::ask,{regionRequest=it;tab=2},embedded=true)
       else -> Archive(ui,vm,{new=true},theme,{ theme=it;prefs.edit().putInt("theme",it).apply() },scale,{scale=it;prefs.edit().putFloat("scale",it).apply()})
      } }
     }
@@ -103,12 +106,12 @@ class MainActivity:ComponentActivity() {
    ui.world?.let {world->ui.cityId?.let {id->CityDialog(world,id,{vm.closeCity()},::ask,{vm.closeCity();vm.openChat(it)})};CharacterChat(vm,world){person,text->decreePerson=person;decreeText=text.take(600);planSlot=ui.slot}}
    decreePerson?.let {person->AlertDialog(onDismissRequest={decreePerson=null},title={Text("拟定旨意")},text={Column(Modifier.verticalScroll(rememberScrollState())){Text("对话尚未执行政策。请整理为明确命令，再核对实际行动。辖区："+(ui.world?.let {w->DecreeEngine.town(w,person)?.let {MunicipalEngine.name(w,it)}}?:"国家政策"));OutlinedTextField(decreeText,{decreeText=it.take(600)},label={Text("旨意内容")},modifier=Modifier.fillMaxWidth(),minLines=3,maxLines=6)}},confirmButton={TextButton(onClick={val w=vm.state.value.world;if(w!=null&&vm.state.value.slot==planSlot){expected=w.revision;plan=DecreeEngine.preview(w,person,decreeText)};decreePerson=null}){Text("预览旨意")}},dismissButton={TextButton(onClick={decreePerson=null}){Text("放弃拟旨")}})}
    if(showMessage) AlertDialog(onDismissRequest={showMessage=false},title={Text("执行反馈")},text={Text(ui.message,Modifier.verticalScroll(rememberScrollState()))},confirmButton={TextButton(onClick={showMessage=false}){Text("关闭")}})
-   if(new) NewDialog({new=false}) { a,b,c,e,f,g,h,i,j,k,l -> vm.newGame(a,b,c,e,f,g,h,i,j,k,l);new=false;tab=0 }
+   if(new) NewDialog({new=false}) { a,b,c,e,f,g,h,i,j,k,l -> vm.newGame(a,b,c,e,f,g,h,i,j,k,l);new=false;tab=4;regionRequest=-1 }
    plan?.let { p -> AlertDialog(onDismissRequest={plan=null},title={Text("确认行动")},text={ Column(Modifier.verticalScroll(rememberScrollState())) { Text(p.description,modifier=Modifier.testTag("action-preview-description"));p.commands.forEach { c -> Spacer(Modifier.height(8.dp));Text(EraRules.render(ui.world?.let {RealtimeEngine.describe(it,c)}?:RealtimeEngine.describe(c),ui.world?.setting?:"工业初兴"),color=MaterialTheme.colorScheme.primary) }; if(p.commands.size>1) Text("政策按各自耗时办理，先预留资金，完成时检查条件。",style=MaterialTheme.typography.bodySmall) } },confirmButton={TextButton(onClick={vm.submit(p.commands,expected);plan=null},enabled=p.commands.isNotEmpty()&&!ui.busy){Text("确认执行")}},dismissButton={TextButton(onClick={plan=null}){Text("返回")}}) }
   }
  }
 }
-@Composable private fun Welcome(start:()->Unit) { Column(Modifier.fillMaxSize().padding(28.dp),verticalArrangement=Arrangement.Center) { Mountains(); Spacer(Modifier.height(24.dp));Text("一纸诏令，\n山河自此不同。",style=MaterialTheme.typography.headlineLarge,fontFamily=FontFamily.Serif);Spacer(Modifier.height(16.dp));Text("古代王朝或工业初兴，由你选择。经营财政、倾听众生，或换一身行装，亲赴澄江查访。\n\n无需联网或模型，每一步都有规则，每个决定都会留下记录。",color=MaterialTheme.colorScheme.onSurfaceVariant);Spacer(Modifier.height(24.dp));Button(onClick=start,modifier=Modifier.fillMaxWidth()) { Text("开启纪年") } } }
+@Composable private fun Welcome(start:()->Unit) { Column(Modifier.fillMaxSize().padding(28.dp),verticalArrangement=Arrangement.Center) { Mountains(); Spacer(Modifier.height(24.dp));Text("一纸诏令，\n山河自此不同。",style=MaterialTheme.typography.headlineLarge,fontFamily=FontFamily.Serif);Spacer(Modifier.height(16.dp));Text("在地图上选择疆域、府县、军队和列国。古代王朝或工业初兴，由你选择；剧情、朝政和人物面板辅助地图决策。\n\n无需联网或模型，每一步都有规则，每个决定都会留下记录。",color=MaterialTheme.colorScheme.onSurfaceVariant);Spacer(Modifier.height(24.dp));Button(onClick=start,modifier=Modifier.fillMaxWidth()) { Text("开启纪年") } } }
 @Composable private fun Mountains() { val c=MaterialTheme.colorScheme.secondary; val g=MaterialTheme.colorScheme.primary; Canvas(Modifier.fillMaxWidth().height(100.dp)) { drawCircle(g.copy(alpha=.65f),15.dp.toPx(),Offset(size.width*.79f,size.height*.22f)); val p=Path().apply {moveTo(0f,size.height);lineTo(size.width*.2f,size.height*.45f);lineTo(size.width*.35f,size.height*.7f);lineTo(size.width*.53f,size.height*.1f);lineTo(size.width*.8f,size.height*.75f);lineTo(size.width,size.height*.4f);lineTo(size.width,size.height);close()};drawPath(p,c.copy(alpha=.3f)); drawLine(g.copy(alpha=.5f),Offset(0f,size.height),Offset(size.width,size.height),2f) } }
 @Composable private fun Page(content:@Composable ColumnScope.()->Unit) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp),content=content) }
 @Composable internal fun Panel(title:String,subtitle:String?=null,content:@Composable ColumnScope.()->Unit) { Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) { Text(title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);subtitle?.let {Text(it,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary)};content() } } }
@@ -194,11 +197,11 @@ class MainActivity:ComponentActivity() {
   }
  }
 }
-@Composable private fun WorldPage(w:World,slot:Int,vm:GameViewModel,ask:(Command)->Unit,openMapRequested:Boolean=false,onMapRequestConsumed:()->Unit={}) {
+@Composable private fun WorldPage(w:World,slot:Int,vm:GameViewModel,ask:(Command)->Unit,requestedRegion:Int=-1,onRegionConsumed:()->Unit={}) {
  var showMap by rememberSaveable {mutableStateOf(false)}
- LaunchedEffect(openMapRequested){if(openMapRequested){showMap=true;onMapRequestConsumed()}}
  var area by rememberSaveable {mutableIntStateOf(0)};var section by rememberSaveable {mutableIntStateOf(0)}
  var regionGroup by rememberSaveable {mutableStateOf("府县")}
+ LaunchedEffect(requestedRegion){if(requestedRegion in w.regions.indices){area=requestedRegion;section=0;regionGroup="府县";showMap=false;onRegionConsumed()}}
  if(showMap){androidx.compose.ui.window.Dialog(onDismissRequest={showMap=false},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){Surface(Modifier.fillMaxSize()){WorldMapScreen(w,slot,{showMap=false},ask,{area=it;section=0;regionGroup="府县";showMap=false})}}}
  Page {
   OutlinedButton(onClick={showMap=true},modifier=Modifier.fillMaxWidth()){Text("打开世界舆图")}
@@ -301,7 +304,7 @@ class MainActivity:ComponentActivity() {
    "模型" -> ModelPanel(vm)
    else -> {
     Panel("阅读与主题") {Choices(listOf("深色","正常","护眼"),listOf("深色","正常","护眼")[theme],{onTheme(listOf("深色","正常","护眼").indexOf(it))});Text("字号 ${"%.0f".format(scale*100)}%");Slider(value=scale,onValueChange=onScale,valueRange=.85f..1.3f)}
-    Fold("关于山河纪年") {Text("山河纪年 $version · 原创离线文字策略\n连续时间，可暂停与调速。政策异步办理，季度交界自动结算国政。\n\n包含府县治理、地方军政、地形资源、64个地方案件案由及澄江教学案。AI不参与数值结算。\n\n可办理战争、护卫、储位与多地区陈情；当前测试范围详见版本报告。本应用不上传存档，不发送不必要的提醒。")}
+    Fold("关于山河纪年") {Text("山河纪年 $version · 原创离线地图历史策略\n连续时间，可暂停与调速。政策异步办理，季度交界自动结算国政。\n\n包含府县治理、地方军政、地形资源、64个地方案件案由及澄江教学案。AI不参与数值结算。\n\n可办理战争、护卫、储位与多地区陈情；当前测试范围详见版本报告。本应用不上传存档，不发送不必要的提醒。")}
      Fold("设计参考与来源") {
       Text("玩法与系统设计参考（不是复制的素材来源）：\nTianming — Barbatos923，人物中心的历史模拟与史书叙事：\nhttps://github.com/Barbatos923/Tianming\n\nThe Orient Doomsday — ZANReping，《历史时代3》地图和剧本组织参考：\nhttps://github.com/ZANReping/The-Orient-Doomsday\n\nAge of History 3 — 历史大战略玩法参考；相关名称及素材归各自权利人所有。")
       Text("项目未从上述仓库复制未授权的代码、地图素材或游戏资产。即便主要供个人使用，在公开 GitHub 分发 APK/源码仍须分别核对许可。",style=MaterialTheme.typography.bodySmall)

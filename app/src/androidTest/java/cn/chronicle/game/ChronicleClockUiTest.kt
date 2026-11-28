@@ -3,6 +3,7 @@ package cn.chronicle.game
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cn.chronicle.core.ChronicleEngine
@@ -22,6 +23,7 @@ class ChronicleClockUiTest {
    vm.newGame("时间显示测试","景衡","综合发展","标准","1847", guided=false)
    compose.waitUntil(15000) { vm.state.value.world != null && !vm.state.value.busy }
   }
+  compose.onNodeWithTag("nav-0").performClick()
   val w = requireNotNull(vm.state.value.world)
   compose.onNodeWithTag("clock-date").assertExists()
   compose.onNodeWithTag("clock-day").assertExists()

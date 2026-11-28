@@ -35,92 +35,82 @@ import kotlinx.coroutines.*
  var picked by remember(atlas){mutableStateOf<AtlasSelection?>(null)}
  var home by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
  var tab by remember(atlas){mutableStateOf("国家")}
- var zoom by remember(atlas){mutableFloatStateOf(1f)}
- var pan by remember(atlas){mutableStateOf(Offset.Zero)}
+ val camera=remember(atlas){mutableStateOf(AtlasCamera())}
  var showCities by remember(atlas){mutableStateOf(true)}
- BackHandler {if(!saving){when{showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->confirmWar=null;showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ var showUnitMarkers by remember(atlas){mutableStateOf(true)}
+ var showSearch by remember(atlas){mutableStateOf(false)}
+ var movingUnit by remember(hash){mutableStateOf<Int?>(null)}
+ var moveRegion by remember(hash){mutableStateOf<String?>(null)}
+ BackHandler {if(!saving){when{moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->confirmWar=null;showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf("")}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
  val borders=remember(atlas){GlobalBorderIndex(atlas)}
- val index=remember(atlas,regionOwner){AtlasHitIndex(atlas,regionOwner)}
  val regions=remember(atlas){atlas.regions.associateBy{it.id}}
  val cities=remember(atlas){atlas.cities.associateBy{it.id}}
  val countries=remember(atlas){atlas.countries.associateBy{it.id}}
  fun owner(s:AtlasSelection):String?=when(s.kind){"country"->s.id;"region"->regionOwner[s.id];"city"->cities[s.id]?.regionId?.let{regionOwner[it]};else->null}
- fun select(s:AtlasSelection){picked=s;selected=owner(s).orEmpty()}
+ fun select(s:AtlasSelection){
+  val unit=movingUnit;val game=campaign
+  if(unit!=null&&game!=null){val target=if(s.kind=="region")s.id else if(s.kind=="city")cities[s.id]?.regionId else null
+   if(target!=null&&regionOwner[target]==game.home&&game.units.any{it.id==unit&&it.owner==game.home&&it.region!=target}){moveRegion=target;failure=""}else failure="请选择另一处本国有效驻地";return}
+  picked=s;selected=owner(s).orEmpty()
+ }
  fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
  val regionCounts=remember(regionOwner){regionOwner.values.groupingBy{it}.eachCount()}
  val cityCounts=remember(atlas,regionOwner){atlas.cities.mapNotNull{regionOwner[it.regionId]}.groupingBy{it}.eachCount()}
- val palette=listOf(Color(0xFF80B0A0),Color(0xFFDCAC77),Color(0xFF8BA9D9),Color(0xFFC5A2CE),Color(0xFFD6998B),Color(0xFFA7BC7B))
- val countryColors=remember(atlas){atlas.countries.mapIndexed{i,c->c.id to palette[i%palette.size]}.toMap()}
- Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(if(powerFantasy)"全球纪年 · 爽文模式"else"全球纪年 · 普通模式",style=MaterialTheme.typography.titleLarge);TextButton(onClick=onClose,enabled=!saving){Text("返回")}}
-  Text("${atlas.countries.size} 国家 · ${atlas.regions.size} 区域 · ${atlas.cities.size} 城市 · ${atlas.waters.size} 水域")
-  Text(if(atlas.countryLevel)"当前为国家级地图，尚未划分省份。原始现代国家名称不代表历史时期。"else"已存在独立区域。原始国界仅供剧本制作。",style=MaterialTheme.typography.bodySmall)
-  Text("本国："+if(home.isBlank())"未选定"else countryName(home),style=MaterialTheme.typography.bodySmall)
-  if(failure.isNotBlank())Text(failure,modifier=Modifier.testTag("global-atlas-error"),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+ Column(Modifier.fillMaxSize().padding(horizontal=8.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+   Text(if(powerFantasy)"全球纪年 · 爽文"else"全球纪年",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
+   TextButton(onClick={showSearch=true},modifier=Modifier.testTag("global-atlas-search")){Text("查找")}
+   TextButton(onClick=onClose,enabled=!saving){Text("返回")}
+  }
   campaign?.let{c->
    Text("${c.era} · ${c.year}年 · 国库${c.countries.getValue(c.home).treasury}",modifier=Modifier.testTag("global-atlas-status"),style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
     Button(onClick={change{GlobalCampaignEngine.advance(atlas,c)}},enabled=!saving){Text("推进一年")}
-    TextButton(onClick={picked=AtlasSelection("country",c.home)},enabled=!saving){Text("本国政务")}
-    TextButton(onClick={showLife=true},enabled=!saving){Text("人物")}
+    TextButton(onClick={movingUnit=null;select(AtlasSelection("country",c.home))},enabled=!saving){Text("本国政务")}
     TextButton(onClick={showWar=true},enabled=!saving){Text("战事 · ${c.wars.size}")}
     TextButton(onClick={showUnits=true},enabled=!saving){Text("军政")}
-    TextButton(onClick={showCivic=true},enabled=!saving){Text("朝堂") }
-    TextButton(onClick={showDevelopment=true},enabled=!saving){Text("科技") }
+    TextButton(onClick={showCivic=true},enabled=!saving){Text("朝堂")}
+    TextButton(onClick={showLife=true},enabled=!saving){Text("人物")}
+    TextButton(onClick={showDevelopment=true},enabled=!saving){Text("科技")}
     TextButton(onClick={showSea=true},enabled=!saving){Text("海贸与舰队")}
     TextButton(onClick={showChronicle=true},enabled=!saving){Text("史册与AI")}
     if(c.powerFantasy)TextButton(onClick={showPerks=true},enabled=!saving){Text("爽文特权设置")}
    }
-   Text(c.notes.lastOrNull().orEmpty(),style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
-  }
-  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-   OutlinedButton(onClick={zoom=1f;pan=Offset.Zero}){Text("复位")}
-   FilterChip(showCities,{showCities=!showCities},label={Text("城市")})
-   Text("${(zoom*100).toInt()}%",Modifier.padding(top=10.dp))
-  }
-  Canvas(Modifier.fillMaxWidth().aspectRatio(2f).clipToBounds().testTag("global-atlas-map")
-   .pointerInput(atlas){detectTransformGestures{center,drag,scale,_->
-    val next=(zoom*scale).coerceIn(1f,24f);val factor=next/zoom
-    val nextPan=(pan-center)*factor+center+drag
-    zoom=next;pan=Offset(nextPan.x.coerceIn(size.width*(1f-next),0f),nextPan.y.coerceIn(size.height*(1f-next),0f))
-   }}
-   .pointerInput(atlas,regionOwner){detectTapGestures{pos->
-    if(size.width>0&&size.height>0){
-     val lon=(pos.x-pan.x)/zoom/size.width*360.0-180.0
-     val lat=90.0-(pos.y-pan.y)/zoom/size.height*180.0
-     val visible=showCities&&(zoom>=2f||selected.isNotEmpty())
-     val radius=if(visible)9.dp.toPx()/zoom/size.width*360.0 else 0.0
-     index.at(AtlasPoint(lon,lat),radius,if(zoom<2f)selected.takeIf{it.isNotEmpty()}else null)?.let{select(it)}
-    }
-   }}){
-   drawRect(Color(0xFFDAE8F0))
-   fun xy(p:AtlasPoint)=Offset(((p.lon+180)/360*size.width*zoom).toFloat()+pan.x,((90-p.lat)/180*size.height*zoom).toFloat()+pan.y)
-   for(region in atlas.regions){
-    val currentOwner=regionOwner[region.id];val tint=when{currentOwner==selected->Color(0xFFD05D44);currentOwner==home->Color(0xFF3F8D75);else->countryColors[currentOwner]?:Color.Gray}
-    for(poly in region.polygons){
-     val path=Path();path.fillType=PathFillType.EvenOdd
-     for(ring in poly.rings){val first=xy(ring.first());path.moveTo(first.x,first.y);for(p in ring.drop(1)){val pos=xy(p);path.lineTo(pos.x,pos.y)};path.close()}
-     drawPath(path,tint)
-    }
+  }?:Text("点选国家开始 · ${atlas.countries.size}国 · ${atlas.regions.size}区域 · 架空初始国情",style=MaterialTheme.typography.bodySmall)
+  if(failure.isNotBlank())Text(failure,modifier=Modifier.testTag("global-atlas-error"),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,maxLines=2)
+  if(movingUnit!=null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("点选本国目标驻地",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium);TextButton(onClick={movingUnit=null;moveRegion=null}){Text("取消调防")}}
+  Box(Modifier.weight(1f).fillMaxWidth()){
+   AtlasMapSurface(atlas,regionOwner,home,selected,showCities,showUnitMarkers,campaign?.wars?.map{it.target}?.toSet().orEmpty(),campaign?.units.orEmpty(),camera,::select,Modifier.fillMaxSize())
+   Surface(Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(6.dp),color=Color(0xD921323B),shape=MaterialTheme.shapes.small){
+    Text("本国 青 · 选中 金 · 战区 红 · 驻地 圆点",color=Color.White,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(6.dp))
    }
-   if(showCities&&(zoom>=2f||selected.isNotEmpty()))atlas.cities.asSequence().filter{zoom>=2f||regionOwner[it.regionId]==selected}.forEach{val at=xy(it.point);if(at.x in 0f..size.width&&at.y in 0f..size.height)drawCircle(Color(0xFF4B2921),radius=2.dp.toPx(),center=at)}
   }
-  Text("已空间匹配城市 ${atlas.cities.count{it.regionId!=null}} / ${atlas.cities.size}；未确定者暂不归属。",style=MaterialTheme.typography.bodySmall)
-  Text("双指缩放、拖动；点疆域或城市打开面板。重叠城市可搜索。",style=MaterialTheme.typography.bodySmall)
+  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+   TextButton(onClick={camera.value=AtlasCamera(.0001)}){Text("全图")}
+   TextButton(onClick={camera.value=AtlasCamera()}){Text("复位")}
+   FilterChip(showCities,{showCities=!showCities},label={Text("城市")})
+   FilterChip(showUnitMarkers,{showUnitMarkers=!showUnitMarkers},label={Text("驻地")})
+   if(selected.isNotBlank())TextButton(onClick={selected=""}){Text("清除选中")}
+  }
+  Text(if(saving)"正在保存地图进度…"else campaign?.notes?.lastOrNull()?.take(90)?:("双指缩放、拖动 · 点疆域或城市 · "+if(atlas.countryLevel)"国家级地图"else"独立区域地图"),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+ }
+ if(showSearch)AlertDialog(onDismissRequest={showSearch=false},title={Text("地图检索")},text={Column(Modifier.fillMaxWidth().heightIn(max=420.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(tab=="国家",{tab="国家";query=""},label={Text("国家")});FilterChip(tab=="城市",{tab="城市";query=""},label={Text("城市")})}
   OutlinedTextField(query,{query=it.take(80)},label={Text("查找"+tab)},singleLine=true,modifier=Modifier.fillMaxWidth())
-  if(selected.isNotBlank())TextButton(onClick={selected=""}){Text("清除国家高亮")}
-  LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
-   if(tab=="国家")items(atlas.countries.filter{it.sourceName.contains(query,true)||it.id.contains(query,true)}.sortedBy{it.sourceName},key={it.id}){c->
-    OutlinedButton(onClick={select(AtlasSelection("country",c.id))},modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text(c.sourceName.ifBlank{c.id});Text("${regionCounts[c.id]?:0} 区域 · ${cityCounts[c.id]?:0} 城市",style=MaterialTheme.typography.bodySmall)};if(selected==c.id)Text("已选中")}
+  if(tab=="城市"&&selected.isNotBlank())TextButton(onClick={selected=""}){Text("搜索全部城市")}
+  LazyColumn(Modifier.heightIn(max=300.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+   if(tab=="国家")items(atlas.countries.filter{countryName(it.id).contains(query,true)||it.id.contains(query,true)}.sortedBy{countryName(it.id)},key={it.id}){c->
+    OutlinedButton(onClick={showSearch=false;select(AtlasSelection("country",c.id))},modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text(countryName(c.id));Text("${regionCounts[c.id]?:0}区域 · ${cityCounts[c.id]?:0}城市",style=MaterialTheme.typography.labelSmall)}}
    }else items(atlas.cities.filter{(selected.isEmpty()||regionOwner[it.regionId]==selected)&&(it.name.contains(query,true)||it.id.contains(query,true))}.sortedBy{it.name},key={it.id}){c->
-    OutlinedButton(onClick={select(AtlasSelection("city",c.id))},modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text(c.name.ifBlank{c.id});Text(countryName(c.regionId?.let{regionOwner[it]}),style=MaterialTheme.typography.bodySmall)}}
+    OutlinedButton(onClick={showSearch=false;camera.value=AtlasCamera(4.0,c.point.lon+180,90-c.point.lat);select(AtlasSelection("city",c.id))},modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text(c.name.ifBlank{c.id});Text(countryName(c.regionId?.let{regionOwner[it]}),style=MaterialTheme.typography.labelSmall)}}
    }
   }
-  Text("独立全球纪年 · 本地地图与进度自动保存 · 初始国情为架空数据",style=MaterialTheme.typography.bodySmall)
+ }},confirmButton={TextButton(onClick={showSearch=false}){Text("关闭")}})
+ if(moveRegion!=null&&movingUnit!=null)campaign?.let{game->val dest=moveRegion!!;val unit=movingUnit!!
+  AlertDialog(onDismissRequest={moveRegion=null},title={Text("确认地图调防")},text={Text("${game.units.firstOrNull{it.id==unit}?.name?:"部队"} → ${regions[dest]?.sourceName?.ifBlank{dest}?:dest}。仅调整本国编制驻地，不等同于攻占领土。")},confirmButton={TextButton(onClick={change{GlobalUnitEngine.relocate(atlas,game,unit,dest)};moveRegion=null;movingUnit=null},enabled=!saving){Text("确认调防")}},dismissButton={TextButton(onClick={moveRegion=null}){Text("取消")}})
  }
  if(showCivic)campaign?.let{game->
   val n=game.countries.getValue(game.home);val civic=game.civic
@@ -181,6 +171,7 @@ import kotlinx.coroutines.*
    Button(onClick={change{GlobalUnitEngine.create(atlas,game,station,unitName.trim())}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[station]==game.home&&GlobalLifeEngine.nameValid(unitName.trim())&&game.units.count{it.owner==game.home}<20&&(GlobalCampaignEngine.perk(game,"FREE_BUILD")||n.treasury>=GlobalUnitEngine.cost)){Text("建立编制")}
    game.units.filter{it.owner==game.home}.forEach{unit->
     HorizontalDivider();Text("${unit.name} · ${regions[unit.region]?.sourceName?:unit.region} · 状态${unit.readiness}")
+    TextButton(onClick={movingUnit=unit.id;showUnits=false;picked=null;failure=""},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[unit.region]==game.home){Text("地图选择调防")}
     TextButton(onClick={change{GlobalUnitEngine.relocate(atlas,game,unit.id,station)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[station]==game.home&&station!=unit.region&&regionOwner[unit.region]==game.home){Text("调整至所选驻地")}
     var confirm by remember(unit.id){mutableStateOf(false)}
     if(!confirm)TextButton(onClick={confirm=true},enabled=!saving&&GlobalLifeEngine.canGovern(game)){Text("解除编制")}else{TextButton(onClick={change{GlobalUnitEngine.dismiss(game,unit.id)};confirm=false},enabled=!saving){Text("确认解除")};TextButton(onClick={confirm=false}){Text("取消")}}
@@ -278,6 +269,7 @@ import kotlinx.coroutines.*
   AlertDialog(onDismissRequest={picked=null},title={Text((c?.name?:r?.sourceName?:countryName(id)).ifBlank{s.id})},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text(when{id==null->"归属待确认";home.isEmpty()->"未设玩家国家";id==home->"剧本本国";else->"剧本外国"})
    Text("当前归属："+countryName(id))
+   if(r!=null&&campaign!=null&&id==home){campaign?.units?.filter{it.region==r.id&&it.owner==home}?.forEach{u->Text("${u.name} · 战备${u.readiness}");TextButton(onClick={movingUnit=u.id;picked=null;failure=""},enabled=!saving&&campaign?.let{GlobalLifeEngine.canGovern(it)}==true){Text("选择地图调防")}}}
    if(r!=null&&regionOwner[r.id]!=r.sourceOwner)Text("原始地图归属："+(countries[r.sourceOwner]?.sourceName?:r.sourceOwner))
    if(c!=null){Text("坐标：${c.point.lon}, ${c.point.lat}");Text("区域："+(c.regionId?.let{regions[it]?.sourceName}?.ifBlank{c.regionId.orEmpty()}?:"待确认"))}
    if(id!=null){Text("${regionCounts[id]?:0} 区域 · ${cityCounts[id]?:0} 城市")
@@ -329,7 +321,7 @@ import kotlinx.coroutines.*
      }
     }
     if(s.kind!="country")TextButton(onClick={select(AtlasSelection("country",id))}){Text("打开所属国家")}
-    OutlinedButton(onClick={selected=id;tab="城市";query="";picked=null}){Text("查看所属城市")}
+    OutlinedButton(onClick={selected=id;tab="城市";query="";picked=null;showSearch=true}){Text("查看所属城市")}
    }
    Text("全球纪年独立于原存档。现阶段支持财政、城市发展与双边关系；爽文领土接管为直接沙盒操作，尚非战争模拟；人物独立生涯已接入；普通战争已支持陆地接壤与年度结算；海战为架空航线上的舰队结算，完整历史制度仍待扩展。",style=MaterialTheme.typography.bodySmall)
    if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)

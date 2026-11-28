@@ -43,6 +43,9 @@ class GlobalCampaignDeviceTest {
    assertTrue(runCatching{normal.save(atlas,hash,fantasy)}.isFailure)
    compose.setContent {MaterialTheme{GlobalAtlasPreview(atlas,hash,c,false,{next->withContext(Dispatchers.IO){normal.save(atlas,hash,next)}},{error("No model installed")},{_,_->error("No model installed")},{})}}
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
+   compose.onNodeWithTag("global-atlas-search").performClick()
+   compose.onNodeWithText("地图检索").assertIsDisplayed()
+   compose.onNodeWithText("关闭").performClick()
    compose.onNodeWithText("推进一年").assertIsEnabled().performClick()
    compose.waitUntil(20000){compose.onAllNodesWithText("1001年",substring=true).fetchSemanticsNodes().isNotEmpty()||compose.onAllNodesWithTag("global-atlas-error").fetchSemanticsNodes().isNotEmpty()}
    val errors=compose.onAllNodesWithTag("global-atlas-error").fetchSemanticsNodes()
