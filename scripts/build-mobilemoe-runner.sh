@@ -3,9 +3,13 @@ set -euo pipefail
 # Source-only research build; no gated weights, no HF credentials.
 : "${ANDROID_NDK:?Set Android NDK r28c directory}"
 : "${EXECUTORCH_SRC:?Set checked-out ExecuTorch v1.6.0 source directory}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$EXECUTORCH_SRC"
 [[ "$(basename "$PWD")" == executorch ]] || { echo "Upstream CMake requires source directory named executorch" >&2; exit 2; }
 test "$(git rev-parse HEAD)" = 4776f71b6f0daa5dfc7d758d5836fc1cc0d40154
+git diff --exit-code -- examples/models/llama/main.cpp
+python "$SCRIPT_DIR/patch-mobilemoe-probe.py" examples/models/llama/main.cpp
+git diff --check -- examples/models/llama/main.cpp
 grep -q 'Pkg.Revision = 28.2' "$ANDROID_NDK/source.properties"
 TORCH_CMAKE=$(python -c 'import torch; print(torch.utils.cmake_prefix_path)')
 TORCH_LIB=$(python -c 'import torch,pathlib; print(pathlib.Path(torch.__file__).parent / "lib" / "libtorch.so")')

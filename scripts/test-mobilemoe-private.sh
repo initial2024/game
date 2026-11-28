@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # PRIVATE device research only. Requires explicit, permitted access to official PTE/tokenizer.
 # No model downloads, network requests or artifact uploads.
 if [[ $# != 5 ]]; then echo 'Usage: bash scripts/test-mobilemoe-private.sh RUNNER PTE TOKENIZER FORMATTED_PROMPT_FILE REPORT_DIR' >&2; exit 2; fi
@@ -9,7 +11,7 @@ for f in "$runner" "$model" "$tokenizer" "$prompt"; do test -s "$f"; done
 [[ "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" == arm64-v8a ]] || { echo 'ARM64 device required.' >&2; exit 2; }
 readelf -h "$runner" | grep -q AArch64
 [[ "$(wc -c < "$prompt")" -le 16384 ]] || { echo 'Prompt too large.' >&2; exit 2; }
-mkdir -p "$report"
+mkdir "$report" # refuse existing report dirs; no stale evidence
 adb shell cat /proc/meminfo > "$report/memory-before.txt"
 adb shell getprop ro.build.version.release > "$report/android-version.txt"
 bytes=$(wc -c < "$model")
@@ -27,14 +29,22 @@ adb push "$model" "$remote/model.pte"
 adb push "$tokenizer" "$remote/tokenizer"
 adb push "$prompt" "$remote/prompt.txt"
 adb shell "chmod 700 '$remote/runner'"
+for pair in "runner" "model.pte" "tokenizer" "prompt.txt"; do
+  case "$pair" in runner) local_file="$runner";; model.pte) local_file="$model";; tokenizer) local_file="$tokenizer";; prompt.txt) local_file="$prompt";; esac
+  expected=$(sha256sum "$local_file" | awk '{print $1}')
+  actual=$(adb shell "sha256sum '$remote/$pair'" | awk '{print $1}' | tr -d '\r')
+  [[ "$expected" == "$actual" ]] || { echo "Device input hash mismatch: $pair" >&2; exit 2; }
+done
 # Use the pinned upstream CLI flags; caller supplies official formatted prompt.
 # Android toybox timeout terminates the remote runner on overrun.
 set +e
-adb shell "cd '$remote' && timeout 300 ./runner --model_path=model.pte --tokenizer_path=tokenizer --prompt_file=prompt.txt --temperature=0 --cpu_threads=2 --max_new_tokens=32" > "$report/runner-output.txt" 2>&1
+adb shell "cd '$remote' && timeout 300 ./runner --model_path=model.pte --tokenizer_path=tokenizer --prompt_file=prompt.txt --temperature=0 --cpu_threads=2 --max_new_tokens=32 --chronicle_response_file=response.txt --chronicle_stats_file=probe-stats.json" > "$report/runner-output.txt" 2>&1
 status=$?
 set -e
 printf '%s\n' "$status" > "$report/exit-status.txt"
 adb shell cat /proc/meminfo > "$report/memory-after.txt"
-# Exit success is not Chinese quality, memory peak or app integration evidence.
 test "$status" -eq 0
-test -s "$report/runner-output.txt"
+adb pull "$remote/response.txt" "$report/response.txt"
+adb pull "$remote/probe-stats.json" "$report/probe-stats.json"
+python3 "$SCRIPT_DIR/mobilemoe-evidence.py" "$report" "$prompt"
+# Probe pass is not a Chinese quality, memory peak or app integration pass.
