@@ -79,7 +79,7 @@ object RealtimeEngine {
  }
  fun advance(w:World,days:Int,stopOnImportant:Boolean=false):Outcome {
   require(days in 1..90 && w.day+days<=900090)
-  var x=w;val ledger=mutableListOf<String>();val events=mutableListOf<String>();val completed=mutableListOf<Command>()
+  var x=LifeReviewEngine.track(w);val ledger=mutableListOf<String>();val events=mutableListOf<String>();val completed=mutableListOf<Command>()
   for(step in 0 until days) {
    x=x.copy(day=x.day+1)
    x.journey?.let {j->

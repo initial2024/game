@@ -21,7 +21,7 @@ import cn.chronicle.core.*
 @Composable internal fun ChroniclePanel(w:World,ask:(Command)->Unit){
  if(!w.chronicle.enabled){ObjectiveCard(w,ask);return}
  var section by rememberSaveable {mutableStateOf("奏报")}
- Choices(listOf("奏报","路线","起居注"),section,{section=it})
+ Choices(listOf("奏报","路线","起居注","人物生涯"),section,{section=it})
  when(section){
  "奏报"->Panel("御前奏报","重大事件暂停，可自由选择是否启用引导"){
   val b=w.chronicle.bulletins.lastOrNull()
@@ -39,6 +39,11 @@ import cn.chronicle.core.*
  "路线"->Panel("长期路线","改变路线不重置世界状态"){
   Choices(ChronicleEngine.routes,w.chronicle.route,{ask(Command("CHAPTER_ROUTE",mode=it))})
   Text(when(w.chronicle.route){"吏治清明"->"至少结案3件，中央腐败≤35，且没有已登记的错误强制处置。";"富民安邦"->"民心≥75、农业≥70、债务≤500万两，当前没有持续粮荒。";"经世兴业"->if(w.setting==EraRules.ANCIENT)"清丈田亩至少两轮，国家学院至少3级。"else"至少3座国营工厂、科技≥40并颁行劳工保障。";else->"三邻国关系均≥75，无战争与欠俸欠饷。"})
+ }
+ "人物生涯"->Panel("历代君主生涯","本局模拟评价 · 按任期分别记录"){
+  if(!w.ended){val current=LifeReviewEngine.review(w,"在位中");Text(w.ruler+" · 暂定评价："+current.title);current.facts.forEach {Text(it,style=MaterialTheme.typography.bodySmall)}}
+  if(w.sovereign.reignReviews.isEmpty())Text("尚无结束的君主生涯。传位或身故时自动归档。")
+  w.sovereign.reignReviews.asReversed().forEach {r->Fold("第${r.generation}代 · ${r.name} · ${r.title}"){Text("第${r.startDay}日至第${r.endDay}日 · ${r.reason}");if(r.partial)Text("旧存档仅保留观察期，不能代表完整生平。");r.facts.forEach {Text(it)}}}
  }
  else->Panel("史官起居注","据已结算事实记功过，不补写证据"){
   if(w.chronicle.records.isEmpty())Text("完成本章目标后可请史官收章；未解线索会留给下一章。")

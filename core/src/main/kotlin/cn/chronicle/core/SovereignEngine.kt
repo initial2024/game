@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class ForeignCrown(val name:String,val generation:Int=1,val person:Int=-1,val alive:Boolean=true,val captive:Boolean=false,val security:Int=55)
 @Serializable data class GuardOffice(val name:String="",val unit:String="",val allocated:Int=0,val upkeep:Long=0)
 @Serializable data class RoyalMission(val id:String,val target:String,val targetGeneration:Int,val organization:String,val kind:String,val reward:Long,val due:Int,val issued:Int,val result:String="")
-@Serializable data class SovereignState(val initialized:Boolean=false,val bornDay:Int=-35*360,val health:Int=100,val security:Int=55,val guard:GuardOffice=GuardOffice(),val beginnerUntil:Int=0,val beginnerDeadline:Int=360,val heir:Int=-1,val monarchMember:Int=-1,val regent:Int=-1,val generation:Int=1,val regencyUntil:Int=0,val warnings:Int=0,val warningDue:Int=-1,val delayed:Boolean=false,val lastThreatQuarter:Int=-1,val protectionUntil:Int=0,val foreign:List<ForeignCrown> = emptyList(),val missions:List<RoyalMission> = emptyList(),val missionSerial:Int=0,val coercedPeople:List<Int> = emptyList(),val captives:List<Int> = emptyList(),val successionLog:List<String> = emptyList())
+@Serializable data class SovereignState(val initialized:Boolean=false,val bornDay:Int=-35*360,val health:Int=100,val security:Int=55,val guard:GuardOffice=GuardOffice(),val beginnerUntil:Int=0,val beginnerDeadline:Int=360,val heir:Int=-1,val monarchMember:Int=-1,val regent:Int=-1,val generation:Int=1,val regencyUntil:Int=0,val warnings:Int=0,val warningDue:Int=-1,val delayed:Boolean=false,val lastThreatQuarter:Int=-1,val protectionUntil:Int=0,val foreign:List<ForeignCrown> = emptyList(),val missions:List<RoyalMission> = emptyList(),val missionSerial:Int=0,val coercedPeople:List<Int> = emptyList(),val captives:List<Int> = emptyList(),val successionLog:List<String> = emptyList(),val reignBaseline:ReignBaseline?=null,val reignReviews:List<ReignReview> = emptyList())
 object SovereignEngine {
  val labels=linkedMapOf("BEGINNER_PROTECTION" to "设置新手保护","GUARD_FUND" to "强化护卫","ROYAL_AUDIT" to "核查安保警讯","ITINERARY_CHANGE" to "调整行程","DESIGNATE_HEIR" to "议定储位","ABDICATE" to "安排传位","ROYAL_CONTRACT" to "发布秘密委托","RULER_CONTACT" to "登记邻国君主会谈","RELEASE_RULER" to "释放被拘邻国君主","RELEASE_CAPTIVE" to "释放被拘人物")
  val types=labels.keys
@@ -15,7 +15,7 @@ object SovereignEngine {
   val name=if(w.setting==EraRules.ANCIENT)when(w.scale){"超级大国"->"羽林护卫府";"小国"->"亲随营";else->"宿卫司"}else when(w.scale){"超级大国"->"要员护卫局";"小国"->"内廷卫队";else->"宪卫署"}
   val allocated=minOf((guard?.soldiers?:0)-50,when(w.scale){"超级大国"->300;"小国"->80;else->180}).coerceAtLeast(0)
   val office=GuardOffice(name,guard?.id.orEmpty(),allocated,(when(w.scale){"超级大国"->6;"小国"->1;else->3})+if(war)2L else 0L)
-  return w.copy(sovereign=SovereignState(initialized=true,guard=office,beginnerUntil=if(beginner)w.day+360 else 0,beginnerDeadline=w.day+360,foreign=listOf(ForeignCrown("兰祈",security=60),ForeignCrown("阿勒勋",security=65),ForeignCrown("白若衡",security=50))))
+  return w.copy(sovereign=SovereignState(initialized=true,guard=office,beginnerUntil=if(beginner)w.day+360 else 0,beginnerDeadline=w.day+360,foreign=listOf(ForeignCrown("兰祈",security=60),ForeignCrown("阿勒勋",security=65),ForeignCrown("白若衡",security=50)),reignBaseline=LifeReviewEngine.baseline(w,partial=w.day>0)))
  }
  fun guardUpkeep(w:World)=if(w.sovereign.initialized)w.sovereign.guard.upkeep else 0L
  fun guardStrength(w:World):Int {
@@ -83,8 +83,8 @@ object SovereignEngine {
   events+="官位、军队、学籍与组织职务同步清理，旧人生经历仍保留。";return x
  }
  fun succession(w:World,death:Boolean,events:MutableList<String>):World {
-  val s=w.sovereign;val heir=w.household.members.find {it.id==s.heir&&it.alive&&it.role in listOf("子女","义亲")}
-  var base=w
+  val s=LifeReviewEngine.close(w,if(death)"身故"else"传位");val heir=w.household.members.find {it.id==s.heir&&it.alive&&it.role in listOf("子女","义亲")}
+  var base=w.copy(sovereign=s)
   val oldPerson=w.familyPeople[s.monarchMember]
   if(death&&oldPerson!=null)base=retire(base,oldPerson,true,events)
   val previous=base.household.members.map {if(it.id==s.monarchMember)it.copy(role=if(death)"已故先君"else"先君",alive=!death,diedDay=if(death)w.day else null)else it}
@@ -96,7 +96,7 @@ object SovereignEngine {
   events+="${w.ruler}${if(death)"身故"else"传位"}，${heir.name}继位；${w.people.find {it.id==regent}?.name?:"尚待补任的摄政官"}办理交接至第${regency}日。${if(course!=null)"新君已召回，须实际返程，不瞬间到达。"else""}先君行程改记史料。"
   val members=previous.map {if(it.id==heir.id)it.copy(role="君主")else it}
   val courses=base.studies.map {if(it.person==mapped)it.copy(phase="返程",remaining=it.returnDays)else it}
-  return FamilyEngine.syncPeople(base.copy(ruler=heir.name,journey=null,household=base.household.copy(members=members),studies=courses,sovereign=base.sovereign.copy(bornDay=heir.bornDay,health=heir.health,heir=-1,monarchMember=heir.id,regent=regent,generation=s.generation+1,regencyUntil=regency,warningDue=-1,successionLog=(s.successionLog+"${w.day}日${w.ruler}→${heir.name}").takeLast(12)),chronicle=w.chronicle.copy(pauseSerial=w.chronicle.pauseSerial+1)))
+  return FamilyEngine.syncPeople(base.copy(ruler=heir.name,journey=null,household=base.household.copy(members=members),studies=courses,sovereign=base.sovereign.copy(bornDay=heir.bornDay,health=heir.health,heir=-1,monarchMember=heir.id,regent=regent,generation=s.generation+1,reignBaseline=ReignBaseline(s.generation+1,w.day,heir.name,w.nation,w.caseBook.witnessedRulerAbuse),regencyUntil=regency,warningDue=-1,successionLog=(s.successionLog+"${w.day}日${w.ruler}→${heir.name}").takeLast(12)),chronicle=w.chronicle.copy(pauseSerial=w.chronicle.pauseSerial+1)))
  }
  private fun reconcileForeign(w:World,events:MutableList<String>):World {
   val crowns=w.sovereign.foreign.map {f->if(f.person>=0&&w.people.none {it.id==f.person&&it.alive}){
