@@ -22,8 +22,8 @@ object ModelCatalog {
  fun recommend(available:Long,total:Long,cores:Int,arm64:Boolean):Advice {
   val mib=1024L*1024
   if(!arm64 || available<1200*mib) return Advice(null,512,1,"当前可用内存偏低或不是 ARM64，建议规则模式。释放内存后可重新评估。")
-  val model=if(available<2000*mib) builtIn[1] else builtIn[0]
-  val large=if(total>=8000*mib && available>=4000*mib) "1.5B 也在估算内存预算内，可自行比较。" else "优先控制内存，暂不推荐更大的模型。"
+  val model=when{available>=3500*mib&&total>=6000*mib->builtIn[2];available<2000*mib->builtIn[1];else->builtIn[0]}
+  val large=if(model==builtIn[2]) "优先中文人物对话与历史叙事质量；若延迟或发热过高，降级0.5B。" else "优先控制内存，暂不推荐更大的模型。"
   return Advice(model,if(available>=4000*mib) 2048 else if(available>=2000*mib) 1024 else 512,cores.coerceIn(1,4),"按当前内存建议 ${model.label}。$large 此建议不代表已测得的手机速度或叙事质量。")
  }
 }

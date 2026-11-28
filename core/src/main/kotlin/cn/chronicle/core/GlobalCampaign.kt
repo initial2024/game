@@ -4,11 +4,11 @@ import kotlinx.serialization.Serializable
 import kotlin.random.Random
 
 // Separate global campaign; no changes to the original four-region World.
-@Serializable data class GlobalCountryState(val name:String,val population:Long,val treasury:Long,val tax:Int=15,val stability:Int=60,val prosperity:Int=40)
+@Serializable data class GlobalCountryState(val name:String,val population:Long,val treasury:Long,val tax:Int=15,val stability:Int=60,val prosperity:Int=40,val fleet:Int=0)
 @Serializable data class GlobalCityState(val development:Int=1)
 @Serializable data class GlobalCampaign(val mapHash:String,val home:String,val era:String,val year:Int,val seed:Long,
  val countries:Map<String,GlobalCountryState>,val cities:Map<String,GlobalCityState>,
- val diplomacy:Map<String,Int> = emptyMap(),val notes:List<String> = emptyList(),val powerFantasy:Boolean=false,val regionOwners:Map<String,String> = emptyMap(),val disabledPerks:Set<String> = setOf("LONG_LIFE"),val actor:GlobalPerson?=null,val lifeRecords:List<GlobalLifeRecord> = emptyList(),val warOwners:Map<String,String> = emptyMap(),val wars:List<GlobalWar> = emptyList(),val warHistory:List<GlobalWarRecord> = emptyList())
+ val diplomacy:Map<String,Int> = emptyMap(),val notes:List<String> = emptyList(),val powerFantasy:Boolean=false,val regionOwners:Map<String,String> = emptyMap(),val disabledPerks:Set<String> = setOf("LONG_LIFE"),val actor:GlobalPerson?=null,val lifeRecords:List<GlobalLifeRecord> = emptyList(),val warOwners:Map<String,String> = emptyMap(),val wars:List<GlobalWar> = emptyList(),val warHistory:List<GlobalWarRecord> = emptyList(),val seaRoutes:List<GlobalSeaRoute> = emptyList(),val seaConflict:GlobalSeaConflict?=null)
 object GlobalCampaignEngine {
  val perks=linkedMapOf("TREASURY" to "国库补满","PROSPERITY" to "稳定繁荣强化","POPULATION" to "人口翻倍","FREE_BUILD" to "免费建设","FREE_ENVOY" to "免费使臣","MAX_CITIES" to "城市满级","MAX_RELATION" to "外交满值","ANNEX" to "领地接管","LONG_LIFE" to "长生不老")
  fun perk(c:GlobalCampaign,id:String)=c.powerFantasy&&id in perks&&id !in c.disabledPerks
@@ -28,12 +28,13 @@ object GlobalCampaignEngine {
  fun verify(atlas:GlobalAtlas,c:GlobalCampaign,hash:String) {
   require(c.mapHash==hash&&hash.matches(Regex("[0-9a-f]{64}"))&&c.home in c.countries&&c.era in eras&&c.year in -5000..9999)
   require(c.countries.keys==atlas.countries.map{it.id}.toSet()&&c.cities.keys==atlas.cities.map{it.id}.toSet())
-  require(c.countries.values.all{it.name.length in 1..120&&it.population in 1..100000000000L&&it.treasury in 0..100000000000L&&it.tax in 5..35&&it.stability in 0..100&&it.prosperity in 0..100})
+  require(c.countries.values.all{it.name.length in 1..120&&it.population in 1..100000000000L&&it.treasury in 0..100000000000L&&it.tax in 5..35&&it.stability in 0..100&&it.prosperity in 0..100&&it.fleet in 0..20})
   require(c.regionOwners.keys.all{key->atlas.regions.any{it.id==key}}&&c.regionOwners.values.all{it in c.countries})
   require(c.powerFantasy||c.regionOwners.isEmpty()){"普通模式不可包含爽文领地接管记录"}
   require(c.disabledPerks.all{it in perks})
   GlobalLifeEngine.verify(c)
   GlobalWarEngine.verify(atlas,c)
+  GlobalSeaEngine.verify(atlas,c)
   require(c.cities.values.all{it.development in 1..10}&&c.diplomacy.keys.all{it!=c.home&&it in c.countries}&&c.diplomacy.values.all{it in 0..100}&&c.notes.size<=32)
  }
  fun owners(atlas:GlobalAtlas,c:GlobalCampaign?)=atlas.regions.associate{it.id to (c?.regionOwners?.get(it.id)?:c?.warOwners?.get(it.id)?:it.sourceOwner)}
@@ -120,6 +121,6 @@ object GlobalCampaignEngine {
    if(n.treasury>=cost+50){cities[choice.id]=old.copy(development=old.development+1);states[id]=n.copy(treasury=n.treasury-cost);built++}
   }
   val updated=note(c.copy(year=c.year+1,countries=states,cities=cities),"第${c.year+1}年：${next.size}国财政、人口与稳定结算；自主城市建设${built}项；本国国库${states.getValue(c.home).treasury}。")
-  return GlobalLifeEngine.advance(GlobalWarEngine.advance(atlas,updated))
+  return GlobalLifeEngine.advance(GlobalSeaEngine.advance(atlas,GlobalWarEngine.advance(atlas,updated)))
  }
 }

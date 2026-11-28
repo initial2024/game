@@ -23,18 +23,19 @@ import androidx.compose.ui.unit.dp
 import cn.chronicle.core.*
 import kotlinx.coroutines.*
 
-@Composable internal fun GlobalAtlasPreview(atlas:GlobalAtlas,hash:String,initial:GlobalCampaign?,powerFantasy:Boolean=false,persist:suspend (GlobalCampaign)->Unit,onClose:()->Unit){
+@Composable internal fun GlobalAtlasPreview(atlas:GlobalAtlas,hash:String,initial:GlobalCampaign?,powerFantasy:Boolean=false,persist:suspend (GlobalCampaign)->Unit,localNarrate:suspend (String)->String,onClose:()->Unit){
  val scope=rememberCoroutineScope();var campaign by remember(hash){mutableStateOf(initial)};var saving by remember(hash){mutableStateOf(false)};var failure by remember(hash){mutableStateOf("")}
  var personName by remember(hash){mutableStateOf("无名君主")};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf("30")};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)}
  var era by remember(hash){mutableStateOf("古代")};var year by remember(hash){mutableStateOf("1000")};var newName by remember(hash){mutableStateOf("")}
  fun change(block:()->GlobalCampaign){if(saving)return;saving=true;scope.launch{try{val next=withContext(Dispatchers.Default){block()};persist(next);campaign=next;failure=""}catch(e:CancellationException){throw e}catch(e:Exception){failure=e.message?:"操作失败"}finally{saving=false}}}
+ var showSea by remember(hash){mutableStateOf(false)};var portA by remember(hash){mutableStateOf("")};var portB by remember(hash){mutableStateOf("")};var water by remember(hash){mutableStateOf("")};var narrative by remember(hash){mutableStateOf("")};var narrating by remember(hash){mutableStateOf(false)}
  var picked by remember(atlas){mutableStateOf<AtlasSelection?>(null)}
  var home by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
  var tab by remember(atlas){mutableStateOf("国家")}
  var zoom by remember(atlas){mutableFloatStateOf(1f)}
  var pan by remember(atlas){mutableStateOf(Offset.Zero)}
  var showCities by remember(atlas){mutableStateOf(true)}
- BackHandler {if(!saving){when{confirmWar!=null->confirmWar=null;showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ BackHandler {if(!saving){when{showSea->showSea=false;confirmWar!=null->confirmWar=null;showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf("")}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
@@ -56,7 +57,7 @@ import kotlinx.coroutines.*
   Text(if(atlas.countryLevel)"当前为国家级地图，尚未划分省份。原始现代国家名称不代表历史时期。"else"已存在独立区域。原始国界仅供剧本制作。",style=MaterialTheme.typography.bodySmall)
   Text("本国："+if(home.isBlank())"未选定"else countryName(home),style=MaterialTheme.typography.bodySmall)
   if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-  campaign?.let{c->Text("${c.era} · ${c.year}年 · 本国国库${c.countries.getValue(c.home).treasury}");Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){Button(onClick={change{GlobalCampaignEngine.advance(atlas,c)}},enabled=!saving){Text("推进一年")};TextButton(onClick={picked=AtlasSelection("country",c.home)},enabled=!saving){Text("本国政务")};TextButton(onClick={showLife=true},enabled=!saving){Text("人物")}};TextButton(onClick={showWar=true},enabled=!saving){Text("战事 · ${c.wars.size}")};if(c.powerFantasy)TextButton(onClick={showPerks=true},enabled=!saving){Text("爽文特权设置")};Text(c.notes.lastOrNull().orEmpty(),style=MaterialTheme.typography.bodySmall)}
+  campaign?.let{c->Text("${c.era} · ${c.year}年 · 本国国库${c.countries.getValue(c.home).treasury}");Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){Button(onClick={change{GlobalCampaignEngine.advance(atlas,c)}},enabled=!saving){Text("推进一年")};TextButton(onClick={picked=AtlasSelection("country",c.home)},enabled=!saving){Text("本国政务")};TextButton(onClick={showLife=true},enabled=!saving){Text("人物")}};TextButton(onClick={showWar=true},enabled=!saving){Text("战事 · ${c.wars.size}")};TextButton(onClick={showSea=true},enabled=!saving){Text("海贸与舰队")};TextButton(onClick={if(!narrating){narrating=true;scope.launch{try{narrative=localNarrate("虚构纪年 ${c.era} ${c.year}年；"+c.notes.takeLast(4).joinToString("；").takeLast(450))}catch(e:CancellationException){throw e}catch(e:Exception){narrative="本地模型未能生成，原始史册仍有效：${e.message}"}finally{narrating=false}}}},enabled=!narrating&&!saving){Text(if(narrating)"本地AI演绎中…"else"本地AI演绎史册")};if(narrative.isNotBlank())Text("AI演绎（非事实记录）："+narrative.take(500),style=MaterialTheme.typography.bodySmall);if(c.powerFantasy)TextButton(onClick={showPerks=true},enabled=!saving){Text("爽文特权设置")};Text(c.notes.lastOrNull().orEmpty(),style=MaterialTheme.typography.bodySmall)}
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
    OutlinedButton(onClick={zoom=1f;pan=Offset.Zero}){Text("复位")}
    FilterChip(showCities,{showCities=!showCities},label={Text("城市")})
@@ -135,7 +136,7 @@ import kotlinx.coroutines.*
  }
  if(showWar)campaign?.let{game->
   AlertDialog(onDismissRequest={if(!saving)showWar=false},title={Text("全球战事")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-   Text("陆地接壤初版；支付动员费后下一年结算。尚无海战或最后领地吞并。",style=MaterialTheme.typography.bodySmall)
+   Text("陆地接壤初版；支付动员费后下一年结算。海战见舰队面板；尚无最后领地吞并。",style=MaterialTheme.typography.bodySmall)
    if(game.wars.isEmpty())Text("暂无进行中战事")
    game.wars.forEach{w->Text("${countryName(w.attacker)} / ${countryName(w.defender)} · ${regions[w.target]?.sourceName?:w.target} · 待结算")}
    game.warHistory.asReversed().take(12).forEach{w->HorizontalDivider();Text("${w.year}年 · ${countryName(w.attacker)} / ${countryName(w.defender)}");Text(w.result,style=MaterialTheme.typography.bodySmall)}
@@ -145,6 +146,29 @@ import kotlinx.coroutines.*
   val reason=GlobalWarEngine.problem(atlas,game,target,borders)
   AlertDialog(onDismissRequest={confirmWar=null},title={Text("确认游戏内领地争夺")},text={Text(reason?:"目标：${regions[target]?.sourceName?:target}；支付60国库资金，关系降为0，下一年结算，失败损害稳定与繁荣。")},confirmButton={TextButton(onClick={change{GlobalWarEngine.declare(atlas,game,target)};confirmWar=null;picked=null},enabled=!saving&&reason==null&&GlobalLifeEngine.canGovern(game)){Text("确认动员")}},dismissButton={TextButton(onClick={confirmWar=null}){Text("取消")}})
  }}
+ if(showSea)campaign?.let{game->
+  val n=game.countries.getValue(game.home);val can=GlobalLifeEngine.canGovern(game)
+  AlertDialog(onDismissRequest={if(!saving)showSea=false},title={Text("海贸与舰队")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Text("架空航线由玩家指定两座城市和水域标记；原图缺少可航行海域数据，非真实港口或航路认证。",style=MaterialTheme.typography.bodySmall)
+   Text("本国舰队规模 ${n.fleet}/20")
+   Button(onClick={change{GlobalSeaEngine.build(game)}},enabled=can&&!saving&&n.fleet<20&&(GlobalCampaignEngine.perk(game,"FREE_BUILD")||n.treasury>=40)){Text("扩建舰队")}
+   Text("本国港口：${cities[portA]?.name?:"请在本国城市面板指定"}")
+   Text("外国港口：${cities[portB]?.name?:"请在外国城市面板指定"}")
+   var waterQuery by remember{mutableStateOf("")}
+   OutlinedTextField(waterQuery,{waterQuery=it.take(60)},label={Text("搜索水域标记")},singleLine=true)
+   atlas.waters.filter{it.name.contains(waterQuery,true)}.take(6).forEach{w->FilterChip(water==w.id,{water=w.id},label={Text(w.name.ifBlank{w.id})})}
+   Text("所选水域："+(atlas.waters.find{it.id==water}?.name?:"未选定"))
+   Button(onClick={change{GlobalSeaEngine.register(atlas,game,GlobalSeaRoute(portA,portB,water))}},enabled=can&&!saving&&portA.isNotEmpty()&&portB.isNotEmpty()&&water.isNotEmpty()){Text("登记架空航线")}
+   game.seaConflict?.let{Text("海战进行中 · 下一年结算")}
+   game.seaRoutes.forEach{route->HorizontalDivider();Text("${cities[route.homeCity]?.name} ↔ ${cities[route.foreignCity]?.name}");Text(atlas.waters.find{it.id==route.water}?.name.orEmpty(),style=MaterialTheme.typography.bodySmall)
+    val pair=GlobalSeaEngine.owners(atlas,game,route)
+    Text(if(pair?.first==game.home&&pair.second!=game.home)"航线待年度结算"else"归属变化，航线暂停")
+    var confirm by remember(route){mutableStateOf(false)}
+    if(!confirm)OutlinedButton(onClick={confirm=true},enabled=can&&!saving&&n.fleet>0&&n.treasury>=30&&game.seaConflict==null&&pair?.first==game.home&&pair.second!=game.home){Text("预览海上争端")}else{Text("支付30资金，下一年结算舰队胜负；不改变陆地归属。");TextButton(onClick={change{GlobalSeaEngine.challenge(atlas,game,route)};confirm=false},enabled=!saving){Text("确认动员")};TextButton(onClick={confirm=false}){Text("取消")}}
+   }
+   if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
+  }},confirmButton={TextButton(onClick={showSea=false},enabled=!saving){Text("关闭")}})
+ }
  picked?.let{s->
   val id=owner(s);val c=cities[s.id];val r=regions[s.id]
   AlertDialog(onDismissRequest={picked=null},title={Text((c?.name?:r?.sourceName?:countryName(id)).ifBlank{s.id})},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -164,6 +188,7 @@ import kotlinx.coroutines.*
      }
     }else{
      val n=game.countries.getValue(id)
+     if(c!=null&&GlobalLifeEngine.canGovern(game))TextButton(onClick={if(id==game.home)portA=c.id else portB=c.id;picked=null;showSea=true},enabled=!saving){Text(if(id==game.home)"设为架空本国港口"else"设为架空外国港口")}
      Text("模拟人口${n.population} · 国库${n.treasury} · 税率${n.tax}% · 稳定${n.stability} · 繁荣${n.prosperity}")
      if(!GlobalLifeEngine.canGovern(game)){Text("当前人物没有国家统治权。可查看国情，在人物面板经营个人生涯。",style=MaterialTheme.typography.bodySmall)}else if(id==game.home){
       if(c==null){
@@ -193,7 +218,7 @@ import kotlinx.coroutines.*
     if(s.kind!="country")TextButton(onClick={select(AtlasSelection("country",id))}){Text("打开所属国家")}
     OutlinedButton(onClick={selected=id;tab="城市";query="";picked=null}){Text("查看所属城市")}
    }
-   Text("全球纪年独立于原存档。现阶段支持财政、城市发展与双边关系；爽文领土接管为直接沙盒操作，尚非战争模拟；人物独立生涯已接入；普通战争已支持陆地接壤与年度结算；海战及完整历史制度仍待扩展。",style=MaterialTheme.typography.bodySmall)
+   Text("全球纪年独立于原存档。现阶段支持财政、城市发展与双边关系；爽文领土接管为直接沙盒操作，尚非战争模拟；人物独立生涯已接入；普通战争已支持陆地接壤与年度结算；海战为架空航线上的舰队结算，完整历史制度仍待扩展。",style=MaterialTheme.typography.bodySmall)
    if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
   }},confirmButton={TextButton(onClick={picked=null}){Text("关闭")}})
  }
