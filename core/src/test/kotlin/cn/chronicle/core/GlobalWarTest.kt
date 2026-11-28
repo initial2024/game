@@ -46,6 +46,28 @@ class GlobalWarTest{
   assertEquals(37,next.units.single().readiness)
   GlobalCampaignEngine.verify(atlas,next,hash)
  }
+ @Test fun combinedArmyAndTrade(){
+  var c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42)
+  c=c.copy(countries=c.countries+("a" to c.countries.getValue("a").copy(treasury=5000,population=10000000,stability=100,prosperity=100)))
+  assertFails{GlobalTradeEngine.open(c,"b")}
+  c=GlobalCampaignEngine.envoy(GlobalCampaignEngine.envoy(c,"b"),"b")
+  c=GlobalTradeEngine.open(c,"b")
+  assertTrue(GlobalTradeEngine.active(c,"b"))
+  assertTrue(GlobalTradeEngine.settle(c).countries.getValue("a").treasury>c.countries.getValue("a").treasury)
+  c=GlobalUnitEngine.create(atlas,c,"ra","前锋");c=GlobalUnitEngine.create(atlas,c,"ra","援军")
+  val ids=c.units.map{it.id}
+  assertFails{GlobalWarEngine.declareGroup(atlas,c,"rb",listOf(ids.first(),ids.first()))}
+  val war=GlobalWarEngine.declareGroup(atlas,c,"rb",ids)
+  assertEquals(ids,war.wars.single().participantIds)
+  assertEquals(c.countries.getValue("a").treasury-70,war.countries.getValue("a").treasury)
+  ids.forEach{assertFails{GlobalUnitEngine.dismiss(war,it)}}
+  assertFalse(GlobalTradeEngine.active(war,"b"))
+  assertEquals(war.countries,GlobalTradeEngine.settle(war).countries)
+  GlobalCampaignEngine.verify(atlas,war,hash)
+  val next=GlobalCampaignEngine.advance(atlas,war)
+  assertTrue(next.units.all{it.region=="rb"&&it.readiness==37})
+  GlobalCampaignEngine.verify(atlas,next,hash)
+ }
  @Test fun nonRulerAndPopulationPerk(){
   val c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42,true)
   val doubled=GlobalCampaignEngine.powerUp(c,"POPULATION");assertEquals(c.countries.getValue("a").population*2,doubled.countries.getValue("a").population)
