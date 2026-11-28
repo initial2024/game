@@ -13,3 +13,6 @@ The source-only workflow pins the upstream ExecuTorch commit, builds for ARM64, 
 5. Only after native device validation: implement a process-local app backend, resource lifecycle and explicit user-selected local model import; add cancellation, isolation, memory budgeting and offline rules fallback. Do not package executable or weights as production assets before license/dependency audit.
 
 Model center shows research candidates separately from installable GGUF. Its memory eligibility is a planning allowance of full PTE size plus 1 GiB, not measured requirements. Current llama.cpp is unchanged.
+
+## Private device harness
+After the runner passes source build and dependency audit, `scripts/test-mobilemoe-private.sh` accepts a locally obtained official PTE, matching tokenizer and a prompt already formatted according to the official model card. It checks ARM64 and full-file memory budget, records local hashes and runs the pinned CLI with a bounded 32-token request and 300-second remote timeout. The temporary device files are deleted on exit. It is intended for a personally controlled research device; adb shell storage is not app-private. Reports remain local and can contain the synthetic test prompt/answer. Do not treat exit status or nonempty logs as a quality pass. Peak memory and integrated app lifecycle still require validation.

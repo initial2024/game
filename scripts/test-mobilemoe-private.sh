@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# PRIVATE device research only. Requires explicit, permitted access to official PTE/tokenizer.
+# No model downloads, network requests or artifact uploads.
+if [[ $# != 5 ]]; then echo 'Usage: bash scripts/test-mobilemoe-private.sh RUNNER PTE TOKENIZER FORMATTED_PROMPT_FILE REPORT_DIR' >&2; exit 2; fi
+runner="$1"; model="$2"; tokenizer="$3"; prompt="$4"; report="$5"
+for f in "$runner" "$model" "$tokenizer" "$prompt"; do test -s "$f"; done
+[[ "${MOBILEMOE_RESEARCH_LICENSE_ACCEPTED:-}" == yes ]] || { echo 'Confirm permitted research use and official license before running.' >&2; exit 2; }
+[[ "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" == arm64-v8a ]] || { echo 'ARM64 device required.' >&2; exit 2; }
+readelf -h "$runner" | grep -q AArch64
+[[ "$(wc -c < "$prompt")" -le 16384 ]] || { echo 'Prompt too large.' >&2; exit 2; }
+mkdir -p "$report"
+adb shell cat /proc/meminfo > "$report/memory-before.txt"
+adb shell getprop ro.build.version.release > "$report/android-version.txt"
+bytes=$(wc -c < "$model")
+avail_kib=$(awk '/^MemAvailable:/{print $2; exit}' "$report/memory-before.txt")
+[[ "$avail_kib" =~ ^[0-9]+$ ]]
+(( avail_kib*1024 >= bytes+1073741824 )) || { echo 'Full PTE + 1 GiB research memory budget not met.' >&2; exit 2; }
+sha256sum "$runner" "$model" "$tokenizer" "$prompt" > "$report/local-input-sha256.txt"
+readelf -d "$runner" > "$report/elf-dependencies.txt"
+remote="/data/local/tmp/chronicle-mobilemoe-$(date +%s)-$$"
+adb shell "mkdir -m 700 '$remote'"
+cleanup(){ adb shell "rm -rf '$remote'" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+adb push "$runner" "$remote/runner"
+adb push "$model" "$remote/model.pte"
+adb push "$tokenizer" "$remote/tokenizer"
+adb push "$prompt" "$remote/prompt.txt"
+adb shell "chmod 700 '$remote/runner'"
+# Use the pinned upstream CLI flags; caller supplies official formatted prompt.
+# Android toybox timeout terminates the remote runner on overrun.
+set +e
+adb shell "cd '$remote' && timeout 300 ./runner --model_path=model.pte --tokenizer_path=tokenizer --prompt_file=prompt.txt --temperature=0 --cpu_threads=2 --max_new_tokens=32" > "$report/runner-output.txt" 2>&1
+status=$?
+set -e
+printf '%s\n' "$status" > "$report/exit-status.txt"
+adb shell cat /proc/meminfo > "$report/memory-after.txt"
+# Exit success is not Chinese quality, memory peak or app integration evidence.
+test "$status" -eq 0
+test -s "$report/runner-output.txt"

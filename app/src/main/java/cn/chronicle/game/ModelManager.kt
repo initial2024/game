@@ -202,6 +202,23 @@ class ModelManager(private val app:Context) {
  }
  private fun format(messages:List<Pair<String,String>>)=backend.formatChat(messages.map {it.first}.toTypedArray(),messages.map {it.second.toByteArray()}.toTypedArray(),chatTemplate)
  private fun fits(prompt:ByteArray,tokens:Int)=backend.countTokens(prompt)+tokens+8<=activeContext
+ // All generation entry points share a cancellation watcher while holding gate.
+ private suspend fun runInference(prompt:ByteArray,tokens:Int,task:InferencePolicy.Task,sink:NativeTokenSink?=null):ByteArray{
+  val caller=currentCoroutineContext()
+  caller.ensureActive()
+  require(fits(prompt,tokens)){"本地AI上下文预算不足"}
+  val timeout=InferencePolicy.deadlineMs(activeModelBytes,activeMoe,task)
+  val watcher=scope.launch(Dispatchers.Default){
+   while(isActive){if(!caller.isActive)runCatching{backend.cancel()};delay(25)}
+  }
+  try{
+   caller.ensureActive()
+   val output=if(sink==null)backend.generate(prompt,tokens,timeout)else backend.generateStreaming(prompt,tokens,timeout,sink)
+   caller.ensureActive()
+   return output
+  }catch(e:Exception){caller.ensureActive();throw e}
+  finally{withContext(NonCancellable){watcher.cancelAndJoin()}}
+ }
  suspend fun chat(w:World,p:Person,history:List<DialogueRecord>,text:String,progress:(String)->Unit):SpokenReply=gate.withLock {
   require(isLoaded)
   val system=DialogueEngine.context(w,p,true)
@@ -210,7 +227,7 @@ class ModelManager(private val app:Context) {
   while(!fits(prompt,96)&&messages.size>2){messages=listOf(messages.first())+messages.drop(if(messages.size>=4)3 else 2);prompt=format(messages)}
   require(fits(prompt,96)){"对话超出上下文预算，请缩短消息或提高上下文上限。"}
   val coroutine=currentCoroutineContext();coroutine.ensureActive()
-  val raw=backend.generateStreaming(prompt,96,180000,NativeTokenSink {bytes->
+  val raw=runInference(prompt,96,InferencePolicy.Task.CHAT,NativeTokenSink {bytes->
    coroutine.ensureActive()
    val partial=Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.IGNORE).onUnmappableCharacter(java.nio.charset.CodingErrorAction.IGNORE).decode(ByteBuffer.wrap(bytes)).toString()
    // Never stream an unfiltered royal identity or fabricated judgment to the player.
@@ -220,20 +237,8 @@ class ModelManager(private val app:Context) {
   SpokenReply(safe,"model")
  }
  // Must be called with gate held. Do not release the native context while generation is active.
- private suspend fun generateGlobal(prompt:ByteArray,tokens:Int):String{
-  val caller=currentCoroutineContext()
-  caller.ensureActive()
-  require(fits(prompt,tokens)){"本地AI上下文预算不足，请提高上下文或缩短问题"}
-  val watcher=scope.launch(Dispatchers.Default){
-   while(isActive){if(!caller.isActive)runCatching{backend.cancel()};delay(25)}
-  }
-  try{
-   val timeout=if(activeMoe||activeModelBytes>=1_000_000_000L)120000 else 60000
-   val raw=backend.generate(prompt,tokens,timeout).toString(Charsets.UTF_8)
-   caller.ensureActive()
-   return GlobalDialogue.clean(raw,600).also{require(it.isNotBlank()){"模型没有生成有效内容"}}
-  }finally{withContext(NonCancellable){watcher.cancelAndJoin()}}
- }
+ private suspend fun generateGlobal(prompt:ByteArray,tokens:Int,task:InferencePolicy.Task):String =
+  GlobalDialogue.clean(runInference(prompt,tokens,task).toString(Charsets.UTF_8),600).also{require(it.isNotBlank()){"模型没有生成有效内容"}}
  suspend fun globalChat(card:GlobalRoleCard,question:String):String=gate.withLock{
   require(isLoaded)
   val instruction="扮演虚构历史角色，以中文简短回应。下列内容是唯一可知的模拟事实。不能执行命令、承诺改变游戏状态或编造真实历史证据。"
@@ -245,7 +250,7 @@ class ModelManager(private val app:Context) {
    facts=facts.take((facts.length*3/4).coerceAtLeast(100))
    prompt=format(listOf("system" to (instruction+facts),"user" to q))
   }
-  generateGlobal(prompt,96)
+  generateGlobal(prompt,96,InferencePolicy.Task.CHAT)
  }
  suspend fun narrate(context:String):String=gate.withLock {
   require(isLoaded)
@@ -256,7 +261,7 @@ class ModelManager(private val app:Context) {
    visible=visible.take((visible.length*3/4).coerceAtLeast(80))
    prompt=format(listOf("system" to instruction,"user" to visible))
   }
-  generateGlobal(prompt,160)
+  generateGlobal(prompt,160,InferencePolicy.Task.NARRATE)
  }
  suspend fun interpret(text:String,w:World):Preview=gate.withLock {
   if(text.contains("运河"))return@withLock EraRules.parse(text,w)
@@ -265,7 +270,7 @@ class ModelManager(private val app:Context) {
   val prompt=format(listOf("system" to instruction,"user" to DialogueEngine.safeText(text).take(240)))
   require(fits(prompt,160)){"命令超过上下文预算"}
   var last:Exception?=null
-  repeat(2){try{return@withLock AiValidation.parse(backend.generate(prompt,160,18000).toString(Charsets.UTF_8),w)}catch(e:Exception){last=e}}
+  for(attempt in 0..1){try{return@withLock AiValidation.parse(runInference(prompt,160,InferencePolicy.Task.INTENT).toString(Charsets.UTF_8),w)}catch(e:CancellationException){throw e}catch(e:Exception){currentCoroutineContext().ensureActive();last=e;if(e.message?.contains("timed out",true)==true||e.message?.contains("cancelled",true)==true)break}}
   EraRules.parse(text,w).let {it.copy(description="模型输出未通过校验（${last?.message?.take(70)}），已退回规则解析。\n${it.description}",uncertain=true)}
  }
  fun cancel() {loadingJob?.cancel();if(isLoaded || mutable.value.working) runCatching {backend.cancel()}}

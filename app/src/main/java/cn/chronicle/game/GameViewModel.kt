@@ -21,6 +21,7 @@ class GameViewModel(app:Application):AndroidViewModel(app) {
  val state=mutable.asStateFlow()
  val models=ModelManager(app)
  private var generation:Job?=null
+ private val generationEpoch=java.util.concurrent.atomic.AtomicLong()
  private val chatMutable=MutableStateFlow(ChatState())
  val chat=chatMutable.asStateFlow()
  private var chatJob:Job?=null
@@ -118,24 +119,26 @@ class GameViewModel(app:Application):AndroidViewModel(app) {
  fun parse(text:String,ready:(Preview)->Unit) {
   cancelAi();val w=mutable.value.world?:return
   if(!models.isLoaded) {ready(EraRules.parse(text,w));return}
+  val token=generationEpoch.incrementAndGet();val slot=mutable.value.slot
+  fun current()=generationEpoch.get()==token&&mutable.value.slot==slot&&mutable.value.world?.revision==w.revision
   generation=viewModelScope.launch {
    mutable.update { currentUi -> currentUi.copy(generating=true) }
-   try {val result=withContext(Dispatchers.IO){models.interpret(text,w)};if(mutable.value.world?.recent?.lastOrNull()?.revision==w.recent.lastOrNull()?.revision)ready(result)}
+   try {val result=withContext(Dispatchers.IO){models.interpret(text,w)};if(current())ready(result)}
    catch(e:CancellationException) { }
-   catch(e:Exception) {ready(EraRules.parse(text,w).copy(description="本地 AI 未能解析，已退回规则选项。"))}
-   finally {mutable.update { currentUi -> currentUi.copy(generating=false) }}
+   catch(e:Exception) {if(current())ready(EraRules.parse(text,w).copy(description="本地 AI 未能解析，已退回规则选项。"))}
+   finally {if(generationEpoch.get()==token)mutable.update { currentUi -> currentUi.copy(generating=false) }}
   }
  }
  fun generate() {
-  cancelAi();val w=mutable.value.world?:return;val slot=mutable.value.slot
+  cancelAi();val w=mutable.value.world?:return;val slot=mutable.value.slot;val token=generationEpoch.incrementAndGet()
   generation=viewModelScope.launch {
    mutable.update { currentUi -> currentUi.copy(generating=true) }
    try {
-    val text=withContext(Dispatchers.IO) { withTimeout(45000) { models.narrate(MemoryEngine.context(w)) } }
-    if(mutable.value.slot==slot && mutable.value.world?.recent?.lastOrNull()?.revision==w.recent.lastOrNull()?.revision) mutable.update { currentUi -> currentUi.copy(aiText=if(w.setting==EraRules.ANCIENT&&listOf("蒸汽","电力","火车","机枪","飞机","铁路").any(text::contains)) "本次演绎超出古代时代范围，已保留规则叙事。" else if(w.journey?.revealed==false && listOf("陛下","皇帝","君主",w.ruler).any {text.contains(it)}) "本次演绎可能泄露隐藏身份，已丢弃。请参考规则叙事。" else text) }
+    val text=withContext(Dispatchers.IO) { models.narrate(MemoryEngine.context(w)) }
+    if(generationEpoch.get()==token&&mutable.value.slot==slot && mutable.value.world?.revision==w.revision) mutable.update { currentUi -> currentUi.copy(aiText=if(w.setting==EraRules.ANCIENT&&listOf("蒸汽","电力","火车","机枪","飞机","铁路").any(text::contains)) "本次演绎超出古代时代范围，已保留规则叙事。" else if(w.journey?.revealed==false && listOf("陛下","皇帝","君主",w.ruler).any {text.contains(it)}) "本次演绎可能泄露隐藏身份，已丢弃。请参考规则叙事。" else text) }
    } catch(e:CancellationException) { /* authoritative turn was already saved */ }
-   catch(e:Exception) { message("AI 暂不可用，已保留规则叙事：${e.message}") }
-   finally { if(mutable.value.slot==slot) mutable.update { currentUi -> currentUi.copy(generating=false) } }
+   catch(e:Exception) { if(generationEpoch.get()==token&&mutable.value.slot==slot)message("AI 暂不可用，已保留规则叙事：${e.message}") }
+   finally { if(generationEpoch.get()==token&&mutable.value.slot==slot) mutable.update { currentUi -> currentUi.copy(generating=false) } }
   }
  }
  fun openChat(id:Int){
@@ -205,7 +208,7 @@ class GameViewModel(app:Application):AndroidViewModel(app) {
    finally {if(token==chatEpoch)chatMutable.value=chatMutable.value.copy(working=false)}
   }
  }
- fun cancelAi() {chatEpoch++;models.cancel();generation?.cancel();chatJob?.cancel();chatMutable.value=chatMutable.value.copy(working=false,partial="");mutable.update {currentUi->currentUi.copy(generating=false)}}
+ fun cancelAi() {generationEpoch.incrementAndGet();chatEpoch++;models.cancel();generation?.cancel();chatJob?.cancel();chatMutable.value=chatMutable.value.copy(working=false,partial="");mutable.update {currentUi->currentUi.copy(generating=false)}}
  private fun viewTask(block:suspend ()->Unit){
   val slot=mutable.value.slot
   viewModelScope.launch(Dispatchers.IO){lock.withLock {if(mutable.value.slot!=slot)return@withLock;try{block()}catch(e:Exception){message(e.message?:"人物档案无法打开")}}}
