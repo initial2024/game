@@ -8,7 +8,7 @@ import kotlin.random.Random
 @Serializable data class GlobalCityState(val development:Int=1)
 @Serializable data class GlobalCampaign(val mapHash:String,val home:String,val era:String,val year:Int,val seed:Long,
  val countries:Map<String,GlobalCountryState>,val cities:Map<String,GlobalCityState>,
- val diplomacy:Map<String,Int> = emptyMap(),val notes:List<String> = emptyList(),val powerFantasy:Boolean=false,val regionOwners:Map<String,String> = emptyMap(),val disabledPerks:Set<String> = setOf("LONG_LIFE"),val actor:GlobalPerson?=null,val lifeRecords:List<GlobalLifeRecord> = emptyList(),val warOwners:Map<String,String> = emptyMap(),val wars:List<GlobalWar> = emptyList(),val warHistory:List<GlobalWarRecord> = emptyList(),val seaRoutes:List<GlobalSeaRoute> = emptyList(),val seaConflict:GlobalSeaConflict?=null)
+ val diplomacy:Map<String,Int> = emptyMap(),val notes:List<String> = emptyList(),val powerFantasy:Boolean=false,val regionOwners:Map<String,String> = emptyMap(),val disabledPerks:Set<String> = setOf("LONG_LIFE"),val actor:GlobalPerson?=null,val lifeRecords:List<GlobalLifeRecord> = emptyList(),val warOwners:Map<String,String> = emptyMap(),val wars:List<GlobalWar> = emptyList(),val warHistory:List<GlobalWarRecord> = emptyList(),val seaRoutes:List<GlobalSeaRoute> = emptyList(),val seaConflict:GlobalSeaConflict?=null,val seaAccess:GlobalSeaAccess?=null)
 object GlobalCampaignEngine {
  val perks=linkedMapOf("TREASURY" to "国库补满","PROSPERITY" to "稳定繁荣强化","POPULATION" to "人口翻倍","FREE_BUILD" to "免费建设","FREE_ENVOY" to "免费使臣","MAX_CITIES" to "城市满级","MAX_RELATION" to "外交满值","ANNEX" to "领地接管","LONG_LIFE" to "长生不老")
  fun perk(c:GlobalCampaign,id:String)=c.powerFantasy&&id in perks&&id !in c.disabledPerks

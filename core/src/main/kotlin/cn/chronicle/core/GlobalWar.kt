@@ -3,7 +3,7 @@ package cn.chronicle.core
 import kotlinx.serialization.Serializable
 import kotlin.random.Random
 
-@Serializable data class GlobalWar(val attacker:String,val defender:String,val target:String,val startedYear:Int)
+@Serializable data class GlobalWar(val attacker:String,val defender:String,val target:String,val startedYear:Int,val seaRoute:GlobalSeaRoute?=null)
 @Serializable data class GlobalWarRecord(val attacker:String,val defender:String,val target:String,val year:Int,val result:String)
 
 // Conservative topology: only exact nonzero shared boundary segments. No invented sea routes.
@@ -33,7 +33,7 @@ object GlobalWarEngine{
  private const val maxWars=16
  private const val historyLimit=128
  private fun note(c:GlobalCampaign,s:String)=c.copy(notes=(c.notes+s).takeLast(32))
- private fun busy(c:GlobalCampaign,id:String)=c.wars.any{it.attacker==id||it.defender==id}
+ private fun busy(c:GlobalCampaign,id:String)=c.wars.any{it.attacker==id||it.defender==id}||c.seaConflict?.let{it.attacker==id||it.defender==id}==true
  private fun relation(c:GlobalCampaign,a:String,b:String)=when{a==c.home->c.diplomacy[b]?:50;b==c.home->c.diplomacy[a]?:50;else->50}
  private fun strength(n:GlobalCountryState)=n.stability+n.prosperity+(n.population/20000).coerceAtMost(100).toInt()+(n.treasury/20).coerceAtMost(100).toInt()
  fun problem(atlas:GlobalAtlas,c:GlobalCampaign,target:String,borders:GlobalBorderIndex=GlobalBorderIndex(atlas),attacker:String=c.home):String?{
@@ -42,16 +42,29 @@ object GlobalWarEngine{
   if(c.year>=9999||c.wars.size>=maxWars)return "达到战争或年份上限"
   if(busy(c,attacker)||busy(c,defender))return "相关国家已有战事"
   if(owners.values.count{it==defender}<=1)return "本版暂不支持吞并最后一块领地"
-  if(!borders.reaches(owners,attacker,target))return "无已核验陆地接壤；本版尚无海战"
+  if(!borders.reaches(owners,attacker,target)&&landingRoute(atlas,c,attacker,target)==null)return "无陆地接壤或本年架空登陆资格"
   if(c.countries.getValue(attacker).treasury<cost)return "动员资金不足"
   if(relation(c,attacker,defender)>=80)return "当前友好关系不允许发动战争"
   return null
+ }
+ private fun landingRoute(atlas:GlobalAtlas,c:GlobalCampaign,attacker:String,target:String):GlobalSeaRoute?{
+  val access=c.seaAccess?:return null
+  if(attacker!=c.home||access.grantedYear!=c.year||c.countries.getValue(attacker).fleet<=0)return null
+  val pair=GlobalSeaEngine.owners(atlas,c,access.route)?:return null
+  if(pair.first!=attacker||pair.second!=access.defender)return null
+  return access.route.takeIf{route->atlas.cities.any{it.id==route.foreignCity&&it.regionId==target}}
+ }
+ private fun validLanding(atlas:GlobalAtlas,c:GlobalCampaign,w:GlobalWar):Boolean{
+  val route=w.seaRoute?:return false
+  val pair=GlobalSeaEngine.owners(atlas,c,route)?:return false
+  return route in c.seaRoutes&&pair.first==w.attacker&&pair.second==w.defender&&c.countries.getValue(w.attacker).fleet>0&&atlas.cities.any{it.id==route.foreignCity&&it.regionId==w.target}
  }
  private fun start(atlas:GlobalAtlas,c:GlobalCampaign,target:String,borders:GlobalBorderIndex,attacker:String):GlobalCampaign{
   val error=problem(atlas,c,target,borders,attacker);require(error==null){error.orEmpty()}
   val defender=GlobalCampaignEngine.owners(atlas,c).getValue(target);val n=c.countries.getValue(attacker)
   val diplomacy=when{attacker==c.home->c.diplomacy+(defender to 0);defender==c.home->c.diplomacy+(attacker to 0);else->c.diplomacy}
-  return note(c.copy(wars=c.wars+GlobalWar(attacker,defender,target,c.year),countries=c.countries+(attacker to n.copy(treasury=n.treasury-cost)),diplomacy=diplomacy),"【战事】${n.name}已支付动员费$cost，下一年结算领地争夺。")
+  val route=if(borders.reaches(GlobalCampaignEngine.owners(atlas,c),attacker,target))null else landingRoute(atlas,c,attacker,target)
+  return note(c.copy(seaAccess=if(route!=null)null else c.seaAccess,wars=c.wars+GlobalWar(attacker,defender,target,c.year,route),countries=c.countries+(attacker to n.copy(treasury=n.treasury-cost)),diplomacy=diplomacy),"【战事】${n.name}已支付动员费$cost，下一年结算领地争夺。")
  }
  fun declare(atlas:GlobalAtlas,c:GlobalCampaign,target:String):GlobalCampaign{
   GlobalLifeEngine.requireGovern(c);return start(atlas,c,target,GlobalBorderIndex(atlas),c.home)
@@ -62,7 +75,7 @@ object GlobalWarEngine{
   for(w in c.wars){
    val owners=GlobalCampaignEngine.owners(atlas,x)
    val a=x.countries.getValue(w.attacker);val d=x.countries.getValue(w.defender)
-   val valid=owners[w.target]==w.defender&&owners.values.count{it==w.defender}>1&&borders.reaches(owners,w.attacker,w.target)
+   val valid=owners[w.target]==w.defender&&owners.values.count{it==w.defender}>1&&(borders.reaches(owners,w.attacker,w.target)||validLanding(atlas,x,w))
    var result="战事因归属或通路变化中止"
    if(valid){
     val rng=Random(c.seed xor c.year.toLong()*32452843L xor w.target.hashCode().toLong())
@@ -104,7 +117,7 @@ object GlobalWarEngine{
   require(c.warOwners.keys.all{it in ids}&&c.warOwners.values.all{it in c.countries})
   require(c.wars.size<=maxWars&&c.warHistory.size<=historyLimit)
   require(c.wars.flatMap{listOf(it.attacker,it.defender)}.let{it.size==it.distinct().size})
-  require(c.wars.all{it.attacker!=it.defender&&it.attacker in c.countries&&it.defender in c.countries&&it.target in ids&&it.startedYear==c.year})
+  require(c.wars.all{it.attacker!=it.defender&&it.attacker in c.countries&&it.defender in c.countries&&it.target in ids&&it.startedYear==c.year&&(it.seaRoute==null||it.attacker==c.home&&it.seaRoute in c.seaRoutes&&atlas.cities.any{city->city.id==it.seaRoute.foreignCity&&city.regionId==it.target})})
   require(c.warHistory.all{it.attacker!=it.defender&&it.attacker in c.countries&&it.defender in c.countries&&it.target in ids&&it.year<=c.year&&it.result.length<=200})
  }
 }

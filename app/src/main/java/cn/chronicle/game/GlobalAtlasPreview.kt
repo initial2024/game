@@ -160,6 +160,7 @@ import kotlinx.coroutines.*
    Text("所选水域："+(atlas.waters.find{it.id==water}?.name?:"未选定"))
    Button(onClick={change{GlobalSeaEngine.register(atlas,game,GlobalSeaRoute(portA,portB,water))}},enabled=can&&!saving&&portA.isNotEmpty()&&portB.isNotEmpty()&&water.isNotEmpty()){Text("登记架空航线")}
    game.seaConflict?.let{Text("海战进行中 · 下一年结算")}
+   game.seaAccess?.let{access->Text("本年度架空登陆资格：${cities[access.route.foreignCity]?.name}；选择对应外国城市预览领地争夺。");TextButton(onClick={showSea=false;select(AtlasSelection("city",access.route.foreignCity))}){Text("定位登陆目标")}}
    game.seaRoutes.forEach{route->HorizontalDivider();Text("${cities[route.homeCity]?.name} ↔ ${cities[route.foreignCity]?.name}");Text(atlas.waters.find{it.id==route.water}?.name.orEmpty(),style=MaterialTheme.typography.bodySmall)
     val pair=GlobalSeaEngine.owners(atlas,game,route)
     Text(if(pair?.first==game.home&&pair.second!=game.home)"航线待年度结算"else"归属变化，航线暂停")

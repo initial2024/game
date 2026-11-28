@@ -5,6 +5,7 @@ import kotlin.random.Random
 
 @Serializable data class GlobalSeaRoute(val homeCity:String,val foreignCity:String,val water:String)
 @Serializable data class GlobalSeaConflict(val route:GlobalSeaRoute,val attacker:String,val defender:String,val year:Int)
+@Serializable data class GlobalSeaAccess(val route:GlobalSeaRoute,val defender:String,val grantedYear:Int)
 object GlobalSeaEngine {
  const val maxRoutes=32
  fun owners(atlas:GlobalAtlas,c:GlobalCampaign,route:GlobalSeaRoute):Pair<String,String>?{
@@ -56,17 +57,18 @@ object GlobalSeaEngine {
    states[pair.second]=b.copy(treasury=(b.treasury+gain).coerceAtMost(100000000000L))
    income+=gain
   }
-  x=x.copy(countries=states.toMap(),seaConflict=null)
+  x=x.copy(countries=states.toMap(),seaConflict=null,seaAccess=c.seaAccess?.takeIf{it.grantedYear==c.year})
   if(income>0)x=note(x,"【海贸】本年架空航线收益 $income。")
   if(conflict!=null){
    val pair=owners(atlas,c,conflict.route)
-   if(pair?.first!=conflict.attacker||pair.second!=conflict.defender)return note(x,"【海战】航线归属变化，争端终止。")
+   if(pair==null||pair.first!=conflict.attacker||pair.second!=conflict.defender)return note(x,"【海战】航线归属变化，争端终止。")
    val a=x.countries.getValue(conflict.attacker);val b=x.countries.getValue(conflict.defender)
    val rng=Random(c.seed xor c.year.toLong()*65537L xor conflict.route.water.hashCode().toLong())
    val won=a.fleet*10+rng.nextInt(-5,6)>b.fleet*10
    val loser=if(won)conflict.defender else conflict.attacker
    val n=x.countries.getValue(loser)
    x=note(x.copy(countries=x.countries+(loser to n.copy(fleet=(n.fleet-1).coerceAtLeast(0),prosperity=(n.prosperity-2).coerceAtLeast(0)))),"【海战】${if(won)"本国获胜"else"对方获胜"}；败方舰队规模减1，不直接转移陆地。")
+   if(won)x=note(x.copy(seaAccess=GlobalSeaAccess(conflict.route,conflict.defender,c.year)),"【海图】本年度获得架空航线登陆资格；须另行支付陆战费用并结算。")
   }
   return x
  }
@@ -74,6 +76,7 @@ object GlobalSeaEngine {
   val cityIds=atlas.cities.map{it.id}.toSet();val waters=atlas.waters.map{it.id}.toSet()
   require(c.seaRoutes.size<=maxRoutes&&c.seaRoutes.distinct().size==c.seaRoutes.size)
   require(c.seaRoutes.all{it.homeCity!=it.foreignCity&&it.homeCity in cityIds&&it.foreignCity in cityIds&&it.water in waters})
+  c.seaAccess?.let{require(it.route in c.seaRoutes&&it.defender!=c.home&&it.defender in c.countries&&it.grantedYear==c.year)}
   c.seaConflict?.let{require(it.route in c.seaRoutes&&it.attacker==c.home&&it.defender!=c.home&&it.defender in c.countries&&it.year==c.year)}
  }
 }
