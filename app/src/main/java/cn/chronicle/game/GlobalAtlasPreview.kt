@@ -15,6 +15,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -28,7 +30,7 @@ import kotlinx.coroutines.*
  var personName by remember(hash){mutableStateOf("无名君主")};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf("30")};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)}
  var era by remember(hash){mutableStateOf("古代")};var year by remember(hash){mutableStateOf("1000")};var newName by remember(hash){mutableStateOf("")}
  fun change(block:()->GlobalCampaign){if(saving)return;saving=true;scope.launch{try{val next=withContext(Dispatchers.Default){block()};persist(next);campaign=next;failure=""}catch(e:CancellationException){throw e}catch(e:Exception){failure=e.message?:"操作失败"}finally{saving=false}}}
- var showSea by remember(hash){mutableStateOf(false)};var portA by remember(hash){mutableStateOf("")};var portB by remember(hash){mutableStateOf("")};var water by remember(hash){mutableStateOf("")};var narrative by remember(hash){mutableStateOf("")};var narrating by remember(hash){mutableStateOf(false)}
+ var showSea by remember(hash){mutableStateOf(false)};var portA by remember(hash){mutableStateOf("")};var portB by remember(hash){mutableStateOf("")};var water by remember(hash){mutableStateOf("")};var narrative by remember(hash){mutableStateOf("")};var narrating by remember(hash){mutableStateOf(false)};var showChronicle by remember(hash){mutableStateOf(false)}
  var chatCountry by remember(hash){mutableStateOf<String?>(null)}
  var picked by remember(atlas){mutableStateOf<AtlasSelection?>(null)}
  var home by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
@@ -36,7 +38,7 @@ import kotlinx.coroutines.*
  var zoom by remember(atlas){mutableFloatStateOf(1f)}
  var pan by remember(atlas){mutableStateOf(Offset.Zero)}
  var showCities by remember(atlas){mutableStateOf(true)}
- BackHandler {if(!saving){when{chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->confirmWar=null;showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ BackHandler {if(!saving){when{showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->confirmWar=null;showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf("")}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
@@ -58,13 +60,25 @@ import kotlinx.coroutines.*
   Text(if(atlas.countryLevel)"当前为国家级地图，尚未划分省份。原始现代国家名称不代表历史时期。"else"已存在独立区域。原始国界仅供剧本制作。",style=MaterialTheme.typography.bodySmall)
   Text("本国："+if(home.isBlank())"未选定"else countryName(home),style=MaterialTheme.typography.bodySmall)
   if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-  campaign?.let{c->Text("${c.era} · ${c.year}年 · 本国国库${c.countries.getValue(c.home).treasury}");Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){Button(onClick={change{GlobalCampaignEngine.advance(atlas,c)}},enabled=!saving){Text("推进一年")};TextButton(onClick={picked=AtlasSelection("country",c.home)},enabled=!saving){Text("本国政务")};TextButton(onClick={showLife=true},enabled=!saving){Text("人物")}};TextButton(onClick={showWar=true},enabled=!saving){Text("战事 · ${c.wars.size}")};TextButton(onClick={showSea=true},enabled=!saving){Text("海贸与舰队")};TextButton(onClick={if(!narrating){narrating=true;scope.launch{try{narrative=localNarrate("虚构纪年 ${c.era} ${c.year}年；"+c.notes.takeLast(4).joinToString("；").takeLast(450))}catch(e:CancellationException){throw e}catch(e:Exception){narrative="本地模型未能生成，原始史册仍有效：${e.message}"}finally{narrating=false}}}},enabled=!narrating&&!saving){Text(if(narrating)"本地AI演绎中…"else"本地AI演绎史册")};if(narrative.isNotBlank())Text("AI演绎（非事实记录）："+narrative.take(500),style=MaterialTheme.typography.bodySmall);if(c.powerFantasy)TextButton(onClick={showPerks=true},enabled=!saving){Text("爽文特权设置")};Text(c.notes.lastOrNull().orEmpty(),style=MaterialTheme.typography.bodySmall)}
+  campaign?.let{c->
+   Text("${c.era} · ${c.year}年 · 国库${c.countries.getValue(c.home).treasury}",style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+    Button(onClick={change{GlobalCampaignEngine.advance(atlas,c)}},enabled=!saving){Text("推进一年")}
+    TextButton(onClick={picked=AtlasSelection("country",c.home)},enabled=!saving){Text("本国政务")}
+    TextButton(onClick={showLife=true},enabled=!saving){Text("人物")}
+    TextButton(onClick={showWar=true},enabled=!saving){Text("战事 · ${c.wars.size}")}
+    TextButton(onClick={showSea=true},enabled=!saving){Text("海贸与舰队")}
+    TextButton(onClick={showChronicle=true},enabled=!saving){Text("史册与AI")}
+    if(c.powerFantasy)TextButton(onClick={showPerks=true},enabled=!saving){Text("爽文特权设置")}
+   }
+   Text(c.notes.lastOrNull().orEmpty(),style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+  }
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
    OutlinedButton(onClick={zoom=1f;pan=Offset.Zero}){Text("复位")}
    FilterChip(showCities,{showCities=!showCities},label={Text("城市")})
    Text("${(zoom*100).toInt()}%",Modifier.padding(top=10.dp))
   }
-  Canvas(Modifier.fillMaxWidth().aspectRatio(2f).testTag("global-atlas-map")
+  Canvas(Modifier.fillMaxWidth().aspectRatio(2f).clipToBounds().testTag("global-atlas-map")
    .pointerInput(atlas){detectTransformGestures{center,drag,scale,_->
     val next=(zoom*scale).coerceIn(1f,24f);val factor=next/zoom
     val nextPan=(pan-center)*factor+center+drag
@@ -104,6 +118,15 @@ import kotlinx.coroutines.*
    }
   }
   Text("独立全球纪年 · 本地地图与进度自动保存 · 初始国情为架空数据",style=MaterialTheme.typography.bodySmall)
+ }
+ if(showChronicle)campaign?.let{game->
+  AlertDialog(onDismissRequest={showChronicle=false},title={Text("纪年史册与本地 AI")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Text("规则史册是事实记录，AI 演绎仅供阅读。",style=MaterialTheme.typography.bodySmall)
+   Button(onClick={if(!narrating){narrating=true;narrative="";scope.launch{try{narrative=localNarrate("虚构纪年 ${game.era} ${game.year}年；"+game.notes.takeLast(4).joinToString("；").takeLast(450))}catch(e:CancellationException){throw e}catch(e:Exception){narrative="本地模型未能生成，原始史册仍有效。"}finally{narrating=false}}}},enabled=!narrating&&!saving){Text(if(narrating)"本地AI演绎中…"else"本地AI演绎史册")}
+   if(narrative.isNotBlank()){Text("AI演绎（非事实记录）",style=MaterialTheme.typography.labelMedium);Text(narrative)}
+   HorizontalDivider()
+   game.notes.asReversed().forEach{Text(it,style=MaterialTheme.typography.bodySmall)}
+  }},confirmButton={TextButton(onClick={showChronicle=false}){Text("关闭")}})
  }
  if(showLife)campaign?.let{game->
   AlertDialog(onDismissRequest={if(!saving)showLife=false},title={Text("人物生涯 · 史官列传")},text={Column(Modifier.heightIn(max=460.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){

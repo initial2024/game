@@ -1,0 +1,52 @@
+package cn.chronicle.game
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import cn.chronicle.core.*
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+@RunWith(AndroidJUnit4::class)
+class GlobalCampaignDeviceTest {
+ @get:Rule val compose=createComposeRule()
+ private fun map():ByteArray{
+  val land="""{"type":"FeatureCollection","features":[{"type":"Feature","id":1,"properties":{"cid":"A","name":"测试国"},"geometry":{"type":"Polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]]]}}]}"""
+  val city="""{"type":"FeatureCollection","features":[{"type":"Feature","id":1,"properties":{"label":"测试城","c":""},"geometry":{"type":"Point","coordinates":[5,5]}}]}"""
+  return ByteArrayOutputStream().also{out->ZipOutputStream(out).use{z->listOf("country_simple.json" to land,"region_simple.json" to land,"city.json" to city).forEach{(n,s)->z.putNextEntry(ZipEntry(n));z.write(s.toByteArray());z.closeEntry()}}}.toByteArray().also{byteArrayOf(0x41,0x2b,0x57,0x4d).copyInto(it)}
+ }
+ @Test fun isolatedSavesAndVisibleMap(){
+  val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+  val slot=99091
+  val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
+  try{
+   val normal=GlobalAtlasStore(ctx,slot,false)
+   val power=GlobalAtlasStore(ctx,slot,true)
+   val imported=normal.import(map().inputStream())
+   val atlas=imported.atlas;val hash=imported.hash
+   val c=GlobalCampaignEngine.create(atlas,hash,"A","古代",1000,42)
+   normal.save(atlas,hash,c)
+   assertNull(power.open()!!.campaign)
+   val fantasy=GlobalCampaignEngine.powerUp(GlobalCampaignEngine.create(atlas,hash,"A","古代",1000,42,true),"TREASURY")
+   power.save(atlas,hash,fantasy)
+   assertEquals(c,normal.open()!!.campaign)
+   assertEquals(fantasy,power.open()!!.campaign)
+   assertTrue(runCatching{normal.save(atlas,hash,fantasy)}.isFailure)
+   compose.setContent {MaterialTheme{GlobalAtlasPreview(atlas,hash,c,false,{next->normal.save(atlas,hash,next)},{error("No model installed")},{_,_->error("No model installed")},{})}}
+   compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
+   compose.onNodeWithText("推进一年").performClick()
+   compose.waitUntil(10000){normal.open()!!.campaign!!.year==1001}
+   compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
+   compose.onNodeWithText("本国政务").performClick()
+   compose.onNodeWithText("减税").assertExists()
+   assertEquals(fantasy,power.open()!!.campaign)
+  }finally{root.deleteRecursively()}
+ }
+}
