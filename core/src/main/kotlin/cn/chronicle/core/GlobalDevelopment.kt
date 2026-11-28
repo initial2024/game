@@ -61,11 +61,13 @@ object GlobalUnitEngine {
  fun relocate(atlas:GlobalAtlas,c:GlobalCampaign,id:Int,region:String):GlobalCampaign{
   GlobalLifeEngine.requireGovern(c)
   val unit=c.units.firstOrNull{it.id==id}?:error("编制不存在")
+  require(c.wars.none{it.unitId==id}){"参战编制须等待战事结算"}
   require(unit.owner==c.home&&domestic(atlas,c,unit.region)&&domestic(atlas,c,region)&&unit.region!=region){"仅允许在本国有效区域间调整驻地"}
   return note(c.copy(units=c.units.map{if(it.id==id)it.copy(region=region)else it}),"【军政】${unit.name}调整游戏驻地。")
  }
  fun dismiss(c:GlobalCampaign,id:Int):GlobalCampaign{
   GlobalLifeEngine.requireGovern(c)
+  require(c.wars.none{it.unitId==id}){"参战编制须等待战事结算"}
   require(c.units.any{it.id==id&&it.owner==c.home}){"编制不存在或无权操作"}
   return note(c.copy(units=c.units.filterNot{it.id==id}),"【军政】解除一项虚构编制。")
  }

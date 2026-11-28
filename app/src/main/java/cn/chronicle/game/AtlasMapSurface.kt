@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -18,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import cn.chronicle.core.*
 
 private data class AtlasShape(val region:String,val path:Path)
-@Composable internal fun AtlasMapSurface(atlas:GlobalAtlas,regionOwner:Map<String,String>,home:String,selected:String,showCities:Boolean,showUnits:Boolean,warTargets:Set<String>,units:List<GlobalUnit>,camera:MutableState<AtlasCamera>,onPick:(AtlasSelection)->Unit,modifier:Modifier=Modifier){
+@Composable internal fun AtlasMapSurface(atlas:GlobalAtlas,regionOwner:Map<String,String>,home:String,selected:String,showCities:Boolean,showUnits:Boolean,warTargets:Set<String>,units:List<GlobalUnit>,camera:MutableState<AtlasCamera>,onPick:(AtlasSelection)->Unit,modifier:Modifier=Modifier,campaign:GlobalCampaign?=null,layer:String="疆域",showNames:Boolean=true,movingUnit:Int?=null){
  val index=remember(atlas,regionOwner){AtlasHitIndex(atlas,regionOwner)}
  val shapes=remember(atlas){atlas.regions.flatMap{r->r.polygons.map{poly->
   val path=Path().apply{fillType=PathFillType.EvenOdd;poly.rings.forEach{ring->val first=ring.first();moveTo((first.lon+180).toFloat(),(90-first.lat).toFloat());ring.drop(1).forEach{lineTo((it.lon+180).toFloat(),(90-it.lat).toFloat())};close()}}
@@ -26,6 +27,9 @@ private data class AtlasShape(val region:String,val path:Path)
  }}}
  val colors=remember(atlas){atlas.countries.mapIndexed{i,c->c.id to Color.hsv((i*137.508f)%360f,.38f,.78f)}.toMap()}
  val markers=remember(atlas){val firstCity=atlas.cities.filter{it.regionId!=null}.groupBy{it.regionId};atlas.regions.associate{r->r.id to (firstCity[r.id]?.firstOrNull()?.point?:r.polygons.first().rings.first().first())}}
+ val development=remember(atlas,campaign?.cities){atlas.cities.filter{it.regionId!=null}.groupBy{it.regionId}.mapValues{(_,cities)->cities.map{campaign?.cities?.get(it.id)?.development?:1}.average().toFloat()}}
+ val nameAnchors=remember(shapes,regionOwner){shapes.groupBy{regionOwner[it.region]}.mapNotNull{(id,list)->if(id==null)null else list.maxByOrNull{val b=it.path.getBounds();b.width*b.height}?.let{id to it.path.getBounds()}}.sortedByDescending{it.second.width*it.second.height}}
+ val labelPaint=remember{android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{textAlign=android.graphics.Paint.Align.CENTER;typeface=android.graphics.Typeface.DEFAULT_BOLD}}
  val livePick by rememberUpdatedState(onPick)
  val liveCities by rememberUpdatedState(showCities)
  val liveSelected by rememberUpdatedState(selected)
@@ -45,13 +49,15 @@ private data class AtlasShape(val region:String,val path:Path)
    for(shape in shapes){
     val b=shape.path.getBounds();if(b.right<left||b.left>right||b.bottom<top||b.top>bottom)continue
     val owner=regionOwner[shape.region]
-    val tint=when{shape.region in warTargets->Color(0xFFC85C43);owner==selected->Color(0xFFF2C56D);owner==home->Color(0xFF399F84);else->colors[owner]?:Color.Gray}
+    val tint=when{shape.region in warTargets->Color(0xFFC85C43);owner==selected->Color(0xFFF2C56D);layer=="发展"->{val level=development[shape.region];if(level==null)Color(0xFF59646A)else androidx.compose.ui.graphics.lerp(Color(0xFF43566C),Color(0xFFF2D47E),((level-1)/9f).coerceIn(0f,1f))};owner==home->Color(0xFF399F84);layer=="外交"->{val r=campaign?.diplomacy?.get(owner)?:50;androidx.compose.ui.graphics.lerp(Color(0xFFB9544A),Color(0xFF70AC83),r/100f)};else->colors[owner]?:Color.Gray}
     drawPath(shape.path,tint)
     drawPath(shape.path,Color(0xFF172D31).copy(alpha=.6f),style=Stroke(width=.65f/s))
    }
   }
   fun xy(point:AtlasPoint):Offset{val (x,y)=view.screen(cam,point);return Offset(x.toFloat(),y.toFloat())}
-  if(showCities&&(cam.zoom>=1.0||selected.isNotEmpty()))atlas.cities.asSequence().filter{cam.zoom>=1.0||regionOwner[it.regionId]==selected}.forEach{val at=xy(it.point);if(at.x in 0f..size.width&&at.y in 0f..size.height){drawCircle(Color(0xFF263239),radius=2.2.dp.toPx(),center=at);drawCircle(Color(0xFFFFE2AD),radius=1.1.dp.toPx(),center=at)}}
-  if(showUnits)units.filter{it.owner==home}.groupBy{it.region}.forEach{(region,_)->markers[region]?.let{p->val at=xy(p);if(at.x in 0f..size.width&&at.y in 0f..size.height){drawCircle(Color(0xFF132C32),radius=6.dp.toPx(),center=at);drawCircle(Color(0xFF91F2D2),radius=4.dp.toPx(),center=at)}}}
+  if(showCities&&(cam.zoom>=1.0||selected.isNotEmpty()))atlas.cities.asSequence().filter{cam.zoom>=1.0||regionOwner[it.regionId]==selected}.forEach{val at=xy(it.point);if(at.x in 0f..size.width&&at.y in 0f..size.height){drawCircle(Color(0xFF263239),radius=2.2.dp.toPx(),center=at);drawCircle(Color(0xFFFFE2AD),radius=(1f+(campaign?.cities?.get(it.id)?.development?:1)*.12f).dp.toPx(),center=at)}}
+  if(showNames){val canvas=drawContext.canvas.nativeCanvas;labelPaint.textSize=11.dp.toPx();val used=mutableListOf<Offset>();for((id,b) in nameAnchors){if(used.size>=28)break;val at=Offset((ox+b.center.x*s).toFloat(),(oy+b.center.y*s).toFloat());if(at.x !in 12f..size.width-12f||at.y !in 12f..size.height-12f||b.width*s<25.dp.toPx()||used.any{(it-at).getDistance()<52.dp.toPx()})continue;val name=(campaign?.countries?.get(id)?.name?:atlas.countries.firstOrNull{it.id==id}?.sourceName?:id).take(12);labelPaint.style=android.graphics.Paint.Style.STROKE;labelPaint.strokeWidth=2.5.dp.toPx();labelPaint.color=android.graphics.Color.rgb(25,38,42);canvas.drawText(name,at.x,at.y,labelPaint);labelPaint.style=android.graphics.Paint.Style.FILL;labelPaint.color=android.graphics.Color.WHITE;canvas.drawText(name,at.x,at.y,labelPaint);used.add(at)}}
+  campaign?.wars?.forEach{war->val unit=units.firstOrNull{it.id==war.unitId};val from=unit?.let{markers[it.region]};val to=markers[war.target];if(from!=null&&to!=null){val a=xy(from);val b=xy(to);drawLine(Color(0xFFFFBD80),a,b,strokeWidth=2.dp.toPx(),pathEffect=androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(),5.dp.toPx())))}}
+  if(showUnits)units.filter{it.owner==home}.groupBy{it.region}.forEach{(region,stationed)->markers[region]?.let{p->val at=xy(p);if(at.x in 0f..size.width&&at.y in 0f..size.height){drawCircle(Color(0xFF132C32),radius=6.dp.toPx(),center=at);drawCircle(if(stationed.any{it.id==movingUnit})Color(0xFFFFD16F)else Color(0xFF91F2D2),radius=4.dp.toPx(),center=at)}}}
  }
 }

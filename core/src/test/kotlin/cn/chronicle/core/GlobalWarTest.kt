@@ -26,6 +26,26 @@ class GlobalWarTest{
   assertFails{GlobalWarEngine.declare(atlas,next,"rc")}
   GlobalCampaignEngine.verify(atlas,next,hash)
  }
+ @Test fun frontLineUnitIsLockedAndOccupiesCapturedRegion(){
+  var c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42)
+  c=c.copy(countries=c.countries+("a" to c.countries.getValue("a").copy(treasury=5000,population=10000000,stability=100,prosperity=100)))
+  c=GlobalUnitEngine.create(atlas,c,"ra","前锋")
+  val id=c.units.single().id
+  assertEquals(listOf(id),GlobalWarEngine.eligibleUnits(atlas,c,"rb").map{it.id})
+  assertNotNull(GlobalWarEngine.unitProblem(atlas,c,"rc",id))
+  assertNotNull(GlobalWarEngine.unitProblem(atlas,c.copy(units=c.units.map{it.copy(readiness=29)}),"rb",id))
+  assertFails{GlobalWarEngine.declare(atlas,c,"rb",999)}
+  val war=GlobalWarEngine.declare(atlas,c,"rb",id)
+  assertEquals(id,war.wars.single().unitId)
+  assertFails{GlobalUnitEngine.dismiss(war,id)}
+  assertFails{GlobalUnitEngine.relocate(atlas,war,id,"rb")}
+  GlobalCampaignEngine.verify(atlas,war,hash)
+  val next=GlobalCampaignEngine.advance(atlas,war)
+  assertEquals("a",GlobalCampaignEngine.owners(atlas,next)["rb"])
+  assertEquals("rb",next.units.single().region)
+  assertEquals(37,next.units.single().readiness)
+  GlobalCampaignEngine.verify(atlas,next,hash)
+ }
  @Test fun nonRulerAndPopulationPerk(){
   val c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42,true)
   val doubled=GlobalCampaignEngine.powerUp(c,"POPULATION");assertEquals(c.countries.getValue("a").population*2,doubled.countries.getValue("a").population)
