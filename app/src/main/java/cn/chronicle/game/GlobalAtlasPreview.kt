@@ -24,12 +24,19 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.unit.dp
 import cn.chronicle.core.*
 import kotlinx.coroutines.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable internal fun GlobalAtlasPreview(atlas:GlobalAtlas,hash:String,initial:GlobalCampaign?,powerFantasy:Boolean=false,persist:suspend (GlobalCampaign)->Unit,localNarrate:suspend (String)->String,localChat:suspend (GlobalRoleCard,String)->String,onClose:()->Unit){
  val scope=rememberCoroutineScope();var campaign by remember(hash){mutableStateOf(initial)};var saving by remember(hash){mutableStateOf(false)};var failure by remember(hash){mutableStateOf("")}
  var personName by remember(hash){mutableStateOf("无名君主")};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf("30")};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)};var attackUnits by remember(hash){mutableStateOf<Set<Int>>(emptySet())}
  var era by remember(hash){mutableStateOf("古代")};var year by remember(hash){mutableStateOf("1000")};var newName by remember(hash){mutableStateOf("")}
- fun change(block:()->GlobalCampaign){if(saving)return;saving=true;scope.launch{try{val next=withContext(Dispatchers.Default){block()};persist(next);campaign=next;failure=""}catch(e:CancellationException){throw e}catch(e:Exception){failure=e.message?:"操作失败"}finally{saving=false}}}
+ var playing by remember(hash){mutableStateOf(false)}
+ var speed by remember(hash){mutableStateOf(1)}
+ val lifecycleOwner=LocalLifecycleOwner.current
+ DisposableEffect(lifecycleOwner){val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_STOP)playing=false};lifecycleOwner.lifecycle.addObserver(observer);onDispose{lifecycleOwner.lifecycle.removeObserver(observer)}}
+ fun change(auto:Boolean=false,block:()->GlobalCampaign){if(saving)return;if(!auto)playing=false;saving=true;val before=campaign;scope.launch{try{val next=withContext(Dispatchers.Default){block()};persist(next);campaign=next;failure="";if(auto&&before!=null&&GlobalClockPolicy.shouldPause(before,next))playing=false}catch(e:CancellationException){throw e}catch(e:Exception){playing=false;failure=e.message?:"操作失败"}finally{saving=false}}}
  var showSea by remember(hash){mutableStateOf(false)};var portA by remember(hash){mutableStateOf("")};var portB by remember(hash){mutableStateOf("")};var water by remember(hash){mutableStateOf("")};var narrative by remember(hash){mutableStateOf("")};var narrating by remember(hash){mutableStateOf(false)};var narrationJob by remember(hash){mutableStateOf<Job?>(null)};var showChronicle by remember(hash){mutableStateOf(false)};var showDevelopment by remember(hash){mutableStateOf(false)};var showUnits by remember(hash){mutableStateOf(false)};var showCivic by remember(hash){mutableStateOf(false)}
  var chatCountry by remember(hash){mutableStateOf<String?>(null)}
  var picked by remember(atlas){mutableStateOf<AtlasSelection?>(null)}
@@ -43,7 +50,7 @@ import kotlinx.coroutines.*
  var showSearch by remember(atlas){mutableStateOf(false)}
  var movingUnit by remember(hash){mutableStateOf<Int?>(null)}
  var moveRegion by remember(hash){mutableStateOf<String?>(null)}
- BackHandler {if(!saving){when{moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ BackHandler {if(!saving){playing=false;when{moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf("")}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
@@ -53,24 +60,30 @@ import kotlinx.coroutines.*
  val countries=remember(atlas){atlas.countries.associateBy{it.id}}
  fun owner(s:AtlasSelection):String?=when(s.kind){"country"->s.id;"region"->regionOwner[s.id];"city"->cities[s.id]?.regionId?.let{regionOwner[it]};else->null}
  fun select(s:AtlasSelection){
+  playing=false
   val unit=movingUnit;val game=campaign
   if(unit!=null&&game!=null){val target=if(s.kind=="region")s.id else if(s.kind=="city")cities[s.id]?.regionId else null
    if(target!=null&&regionOwner[target]==game.home&&game.units.any{it.id==unit&&it.owner==game.home&&it.region!=target}){if(GlobalMarchEngine.locked(game,unit))failure="该编制已受命"else if(GlobalMarchEngine.route(atlas,game,unit,target,borders).isEmpty())failure="没有连续的本国陆地通路"else{moveRegion=target;failure=""}}else if(target!=null&&regionOwner[target]!=game.home){val reason=GlobalWarEngine.problem(atlas,game,target,borders)?:GlobalWarEngine.unitProblem(atlas,game,target,unit,borders);if(reason==null){attackUnits=setOf(unit);confirmWar=target;movingUnit=null;failure=""}else failure=reason}else failure="请选择另一处本国驻地或相邻外国领地";return}
   picked=s;selected=owner(s).orEmpty()
  }
  fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
+ val dialogOpen=showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
+ LaunchedEffect(dialogOpen){if(dialogOpen)playing=false}
+ LaunchedEffect(hash,playing,speed){if(playing)while(isActive){delay(1800L/speed);val current=campaign;if(current==null||current.year>=9999){playing=false;break};if(!saving&&!dialogOpen&&playing)change(auto=true){GlobalCampaignEngine.advanceMonth(atlas,current)}}}
  val regionCounts=remember(regionOwner){regionOwner.values.groupingBy{it}.eachCount()}
  val cityCounts=remember(atlas,regionOwner){atlas.cities.mapNotNull{regionOwner[it.regionId]}.groupingBy{it}.eachCount()}
  Column(Modifier.fillMaxSize().padding(horizontal=8.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
    Text(if(powerFantasy)"全球纪年 · 爽文"else"全球纪年",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
    TextButton(onClick={showSearch=true},modifier=Modifier.testTag("global-atlas-search")){Text("查找")}
-   TextButton(onClick=onClose,enabled=!saving){Text("返回")}
+   TextButton(onClick={playing=false;onClose()},enabled=!saving){Text("返回")}
   }
   campaign?.let{c->
    Text("${c.era} · ${c.year}年${c.month+1}月 · 国库${c.countries.getValue(c.home).treasury}",modifier=Modifier.testTag("global-atlas-status"),style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-    Button(onClick={change{GlobalCampaignEngine.advanceMonth(atlas,c)}},enabled=!saving&&c.year<9999){Text("推进一月")}
+    Button(onClick={playing=!playing},enabled=c.year<9999&&!dialogOpen){Text(if(playing)"暂停" else "自动演化")}
+    TextButton(onClick={speed=when(speed){1->2;2->4;else->1}}){Text("${speed}×")}
+    TextButton(onClick={change{GlobalCampaignEngine.advanceMonth(atlas,c)}},enabled=!saving&&c.year<9999){Text("推进一月")}
     TextButton(onClick={change{GlobalCampaignEngine.advance(atlas,c)}},enabled=!saving&&c.year<9999){Text("推进一年")}
     TextButton(onClick={movingUnit=null;select(AtlasSelection("country",c.home))},enabled=!saving){Text("本国政务")}
     TextButton(onClick={showWar=true},enabled=!saving){Text("战事 · ${c.wars.size}")}
@@ -235,9 +248,12 @@ import kotlinx.coroutines.*
  }
  if(showWar)campaign?.let{game->
   AlertDialog(onDismissRequest={if(!saving)showWar=false},title={Text("全球战事")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-   Text("陆地接壤初版；支付动员费后下一年结算。海战见舰队面板；尚无最后领地吞并。",style=MaterialTheme.typography.bodySmall)
+   Text("同一交战双方最多三条独立战线，额外战线须有独立编制；年末按稳定顺序结算。尚无最后领地吞并。",style=MaterialTheme.typography.bodySmall)
    if(game.wars.isEmpty())Text("暂无进行中战事")
-   game.wars.forEach{w->Text("${countryName(w.attacker)} / ${countryName(w.defender)} · ${regions[w.target]?.sourceName?:w.target} · 待结算")}
+   game.wars.forEach{w->Text("${countryName(w.attacker)} / ${countryName(w.defender)} · ${regions[w.target]?.sourceName?:w.target} · ${w.participantIds.size}支编制 · 距年末${12-game.month}月")}
+   val opponents=(game.wars.flatMap{listOf(it.attacker to it.defender,it.defender to it.attacker)}+listOfNotNull(game.seaConflict?.let{it.attacker to it.defender})).filter{it.first==game.home}.map{it.second}.distinct()
+   opponents.forEach{opponent->var confirmPeace by remember(opponent){mutableStateOf(false)};val reason=GlobalPeaceEngine.problem(game,opponent);if(!confirmPeace)OutlinedButton(onClick={confirmPeace=true},enabled=!saving&&reason==null){Text("与${countryName(opponent)}议和 · 40")}else{Text("支付40，双方所有未结算战线停止、动员费不退、现有领土不变。");TextButton(onClick={change{GlobalPeaceEngine.negotiate(game,opponent)};confirmPeace=false},enabled=!saving&&reason==null){Text("确认议和")};TextButton(onClick={confirmPeace=false}){Text("取消")}}}
+   game.truces.filter{it.first==game.home||it.second==game.home}.forEach{t->Text("停战：${countryName(if(t.first==game.home)t.second else t.first)} · 至${t.untilYear}年初")}
    game.warHistory.asReversed().take(12).forEach{w->HorizontalDivider();Text("${w.year}年 · ${countryName(w.attacker)} / ${countryName(w.defender)}");Text(w.result,style=MaterialTheme.typography.bodySmall)}
   }},confirmButton={TextButton(onClick={showWar=false}){Text("关闭")}})
  }
@@ -246,7 +262,7 @@ import kotlinx.coroutines.*
   val reason=GlobalWarEngine.groupProblem(atlas,game,target,selectedUnits,borders)
   val eligible=GlobalWarEngine.eligibleUnits(atlas,game,target,borders)
   AlertDialog(onDismissRequest={confirmWar=null;attackUnits=emptySet()},title={Text("确认游戏内领地争夺")},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){
-   Text("目标：${regions[target]?.sourceName?:target}；支付60资金，关系降为0，下一年结算。")
+   Text("目标：${regions[target]?.sourceName?:target}；支付${GlobalWarEngine.groupCost(selectedUnits)}资金，关系降为0，年末结算。")
    Text("选择前线编制（可选；未选使用原有国家动员公式）")
    FilterChip(selectedUnits.isEmpty(),{attackUnits=emptySet()},label={Text("国家动员")})
    eligible.forEach{unit->FilterChip(unit.id in attackUnits,{attackUnits=if(unit.id in attackUnits)attackUnits-unit.id else attackUnits+unit.id},enabled=unit.id in attackUnits||attackUnits.size<5,label={Text("${unit.name} · 战备${unit.readiness} · 加成${unit.readiness*30/100}")})}

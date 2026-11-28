@@ -91,6 +91,42 @@ class GlobalWarTest{
   assertEquals(1001,monthly.year);assertEquals(0,monthly.month)
   GlobalCampaignEngine.verify(atlas,monthly,hash)
  }
+ @Test fun negotiatedTruceLocksWarsAndReleasesUnits(){
+  var c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42)
+  c=GlobalUnitEngine.create(atlas,c,"ra","前锋")
+  val id=c.units.single().id
+  val war=GlobalWarEngine.declare(atlas,c,"rb",id)
+  val peace=GlobalPeaceEngine.negotiate(war,"b")
+  assertTrue(peace.wars.isEmpty());assertTrue(GlobalPeaceEngine.active(peace,"a","b"))
+  assertEquals(war.countries.getValue("a").treasury-40,peace.countries.getValue("a").treasury)
+  assertEquals(war.countries.getValue("b").treasury+40,peace.countries.getValue("b").treasury)
+  assertEquals(GlobalCampaignEngine.owners(atlas,war),GlobalCampaignEngine.owners(atlas,peace))
+  assertFails{GlobalWarEngine.declare(atlas,peace,"rb",id)}
+  assertTrue(GlobalClockPolicy.shouldPause(war,peace))
+  assertFalse(GlobalMarchEngine.locked(peace,id))
+  GlobalCampaignEngine.verify(atlas,peace,hash)
+  val expired=GlobalPeaceEngine.expire(peace.copy(year=1002))
+  assertFalse(GlobalPeaceEngine.active(expired,"a","b"))
+ }
+ @Test fun twoIndependentFrontsReserveLastRegion(){
+  val a=square(0.0);val b=square(1.0);val d=square(-1.0);val e=square(2.0)
+  val world=GlobalAtlas(listOf(AtlasCountry("a","A",listOf(a)),AtlasCountry("b","B",listOf(b,d,e))),listOf(AtlasRegion("ra","A","a",listOf(a)),AtlasRegion("rb","B","b",listOf(b)),AtlasRegion("rd","D","b",listOf(d)),AtlasRegion("re","E","b",listOf(e))),emptyList(),emptyList(),false)
+  var c=GlobalCampaignEngine.create(world,hash,"a","古代",1000,42)
+  c=c.copy(countries=c.countries+("a" to c.countries.getValue("a").copy(treasury=5000,population=10000000,stability=100,prosperity=100)))
+  c=GlobalUnitEngine.create(world,c,"ra","甲军");c=GlobalUnitEngine.create(world,c,"ra","乙军")
+  val ids=c.units.map{it.id}
+  val first=GlobalWarEngine.declare(world,c,"rb",ids[0])
+  assertFails{GlobalWarEngine.declare(world,first,"rd",ids[0])}
+  assertFails{GlobalWarEngine.declare(world,first,"rd")}
+  val second=GlobalWarEngine.declare(world,first,"rd",ids[1])
+  assertEquals(2,second.wars.size);GlobalCampaignEngine.verify(world,second,hash)
+  val next=GlobalCampaignEngine.advance(world,second)
+  assertEquals("a",GlobalCampaignEngine.owners(world,next)["rb"])
+  assertEquals("a",GlobalCampaignEngine.owners(world,next)["rd"])
+  assertEquals("b",GlobalCampaignEngine.owners(world,next)["re"])
+  assertEquals(2,next.warHistory.size)
+  GlobalCampaignEngine.verify(world,next,hash)
+ }
  @Test fun nonRulerAndPopulationPerk(){
   val c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42,true)
   val doubled=GlobalCampaignEngine.powerUp(c,"POPULATION");assertEquals(c.countries.getValue("a").population*2,doubled.countries.getValue("a").population)

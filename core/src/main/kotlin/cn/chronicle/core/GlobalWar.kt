@@ -54,7 +54,14 @@ object GlobalWarEngine{
   val owners=GlobalCampaignEngine.owners(atlas,c);val defender=owners[target]?:return "目标不存在"
   if(attacker !in c.countries||attacker==defender)return "须选择外国领地"
   if(c.year>=9999||c.wars.size>=maxWars)return "达到战争或年份上限"
-  if(busy(c,attacker)||busy(c,defender))return "相关国家已有战事"
+  if(GlobalPeaceEngine.active(c,attacker,defender))return "停战协议尚未到期"
+  if(c.wars.any{it.target==target})return "目标已有战事"
+  if(c.seaConflict?.let{it.attacker in listOf(attacker,defender)||it.defender in listOf(attacker,defender)}==true)return "相关国家已有海上争端"
+  val related=c.wars.filter{it.attacker in listOf(attacker,defender)||it.defender in listOf(attacker,defender)}
+  if(related.any{it.attacker!=attacker||it.defender!=defender})return "相关国家已有其他战事"
+  if(related.size>=3)return "同一交战双方最多3条战线"
+  if(related.any{it.participantIds.isEmpty()||it.seaRoute!=null})return "国家动员或登陆战不能同时增设战线"
+  if(related.size>=owners.values.count{it==defender}-1)return "须保留对方最后一块领地"
   if(owners.values.count{it==defender}<=1)return "本版暂不支持吞并最后一块领地"
   if(!borders.reaches(owners,attacker,target)&&landingRoute(atlas,c,attacker,target)==null)return "无陆地接壤或本年架空登陆资格"
   if(c.countries.getValue(attacker).treasury<cost)return "动员资金不足"
@@ -77,6 +84,7 @@ object GlobalWarEngine{
  fun groupProblem(atlas:GlobalAtlas,c:GlobalCampaign,target:String,ids:List<Int>,borders:GlobalBorderIndex=GlobalBorderIndex(atlas),attacker:String=c.home):String?{
   problem(atlas,c,target,borders,attacker)?.let{return it}
   if(ids.size>5||ids.distinct().size!=ids.size)return "参战编制须不重复且最多5支"
+  if(ids.isEmpty()&&c.wars.any{it.attacker==attacker})return "新增战线须指定独立参战编制"
   if(c.countries.getValue(attacker).treasury<groupCost(ids))return "联合动员资金不足"
   for(id in ids)unitProblem(atlas,c,target,id,borders,attacker)?.let{return it}
   return null
@@ -98,7 +106,7 @@ object GlobalWarEngine{
  fun advance(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
   val borders=GlobalBorderIndex(atlas)
   var x=c.copy(wars=emptyList())
-  for(w in c.wars){
+  for(w in c.wars.sortedWith(compareBy<GlobalWar>{it.attacker}.thenBy{it.defender}.thenBy{it.target})){
    val owners=GlobalCampaignEngine.owners(atlas,x)
    val a=x.countries.getValue(w.attacker);val d=x.countries.getValue(w.defender)
    val participants=w.participantIds
@@ -151,7 +159,10 @@ object GlobalWarEngine{
   val ids=atlas.regions.map{it.id}.toSet()
   require(c.warOwners.keys.all{it in ids}&&c.warOwners.values.all{it in c.countries})
   require(c.wars.size<=maxWars&&c.warHistory.size<=historyLimit)
-  require(c.wars.flatMap{listOf(it.attacker,it.defender)}.let{it.size==it.distinct().size})
+  require(c.wars.map{it.target}.distinct().size==c.wars.size)
+  require(c.wars.flatMap{it.participantIds}.let{it.size==it.distinct().size})
+  require(c.wars.groupBy{it.attacker to it.defender}.values.all{group->group.size<=3&&(group.size==1||group.all{it.participantIds.isNotEmpty()&&it.seaRoute==null})})
+  require(c.wars.flatMap{listOf(it.attacker,it.defender)}.distinct().all{id->c.wars.filter{it.attacker==id||it.defender==id}.map{it.attacker to it.defender}.distinct().size==1})
   require(c.wars.all{it.attacker!=it.defender&&it.attacker in c.countries&&it.defender in c.countries&&it.target in ids&&it.startedYear==c.year&&(it.seaRoute==null||it.attacker==c.home&&it.seaRoute in c.seaRoutes&&atlas.cities.any{city->city.id==it.seaRoute.foreignCity&&city.regionId==it.target})})
   require(c.wars.all{w->val ids=w.participantIds;ids.size<=5&&ids.distinct().size==ids.size&&(w.additionalUnitIds.isEmpty()||w.unitId!=null)&&(ids.isEmpty()||w.seaRoute==null)&&ids.all{id->c.units.any{it.id==id&&it.owner==w.attacker}}})
   require(c.warHistory.all{it.attacker!=it.defender&&it.attacker in c.countries&&it.defender in c.countries&&it.target in ids&&it.year<=c.year&&it.result.length<=200})

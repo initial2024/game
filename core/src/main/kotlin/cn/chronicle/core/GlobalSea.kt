@@ -37,6 +37,7 @@ object GlobalSeaEngine {
   require(pair.first==c.home&&pair.second!=c.home){"航线归属已变更"}
   val n=c.countries.getValue(c.home)
   require(c.seaConflict==null&&c.year<9999&&n.fleet>0&&n.treasury>=30){"需要可用舰队、30资金及空闲战事"}
+  require(!GlobalPeaceEngine.active(c,pair.first,pair.second)){"停战协议尚未到期"}
   require((c.diplomacy[pair.second]?:50)<80){"友好关系不允许海上争端"}
   require(c.wars.none{it.attacker in listOf(pair.first,pair.second)||it.defender in listOf(pair.first,pair.second)}){"相关国家已有陆地战事"}
   return note(c.copy(seaConflict=GlobalSeaConflict(route,pair.first,pair.second,c.year),countries=c.countries+(c.home to n.copy(treasury=n.treasury-30)),diplomacy=c.diplomacy+(pair.second to 0)),"【海战】模拟舰队争端已动员，下一年结算。")
@@ -50,7 +51,7 @@ object GlobalSeaEngine {
   var income=0L
   for(route in c.seaRoutes){
    val pair=owners(atlas,c,route)?:continue
-   if(pair.first!=c.home||pair.second==c.home||(c.diplomacy[pair.second]?:50)<50||conflict?.route==route)continue
+   if(pair.first!=c.home||pair.second==c.home||(c.diplomacy[pair.second]?:50)<50||conflict?.let{it.attacker==pair.first&&it.defender==pair.second||it.attacker==pair.second&&it.defender==pair.first}==true||c.wars.any{it.attacker==pair.first&&it.defender==pair.second||it.attacker==pair.second&&it.defender==pair.first})continue
    val a=states.getValue(pair.first);val b=states.getValue(pair.second)
    val gain=5L+minOf(a.fleet,b.fleet).toLong()+minOf(a.technology["航运"]?:0,b.technology["航运"]?:0)
    states[pair.first]=a.copy(treasury=(a.treasury+gain).coerceAtMost(100000000000L))
