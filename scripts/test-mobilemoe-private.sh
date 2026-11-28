@@ -9,9 +9,11 @@ runner="$1"; model="$2"; tokenizer="$3"; prompt="$4"; report="$5"
 for f in "$runner" "$model" "$tokenizer" "$prompt"; do test -s "$f"; done
 [[ "${MOBILEMOE_RESEARCH_LICENSE_ACCEPTED:-}" == yes ]] || { echo 'Confirm permitted research use and official license before running.' >&2; exit 2; }
 [[ "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" == arm64-v8a ]] || { echo 'ARM64 device required.' >&2; exit 2; }
-readelf -h "$runner" | grep -q AArch64
+python3 "$SCRIPT_DIR/mobilemoe-elf-audit.py" "$runner" >/dev/null
 [[ "$(wc -c < "$prompt")" -le 16384 ]] || { echo 'Prompt too large.' >&2; exit 2; }
 mkdir "$report" # refuse existing report dirs; no stale evidence
+python3 "$SCRIPT_DIR/mobilemoe-elf-audit.py" "$runner" > "$report/runner-elf-audit.json"
+adb shell getconf PAGE_SIZE > "$report/device-page-size.txt"
 adb shell cat /proc/meminfo > "$report/memory-before.txt"
 adb shell getprop ro.build.version.release > "$report/android-version.txt"
 bytes=$(wc -c < "$model")

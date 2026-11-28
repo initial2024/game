@@ -14,7 +14,7 @@ grep -q 'Pkg.Revision = 28.2' "$ANDROID_NDK/source.properties"
 TORCH_CMAKE=$(python -c 'import torch; print(torch.utils.cmake_prefix_path)')
 TORCH_LIB=$(python -c 'import torch,pathlib; print(pathlib.Path(torch.__file__).parent / "lib" / "libtorch.so")')
 OUT="$PWD/cmake-out-android"
-common=(-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_INSTALL_PREFIX="$OUT" -DCMAKE_BUILD_TYPE=Release -DPYTHON_EXECUTABLE="$(command -v python)" -DEXECUTORCH_BUILD_XNNPACK=ON -DEXECUTORCH_BUILD_KERNELS_OPTIMIZED=ON -DEXECUTORCH_BUILD_KERNELS_QUANTIZED=ON -DEXECUTORCH_BUILD_KERNELS_LLM=ON)
+common=(-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DCMAKE_EXE_LINKER_FLAGS=-Wl,-z,max-page-size=16384 -DCMAKE_INSTALL_PREFIX="$OUT" -DCMAKE_BUILD_TYPE=Release -DPYTHON_EXECUTABLE="$(command -v python)" -DEXECUTORCH_BUILD_XNNPACK=ON -DEXECUTORCH_BUILD_KERNELS_OPTIMIZED=ON -DEXECUTORCH_BUILD_KERNELS_QUANTIZED=ON -DEXECUTORCH_BUILD_KERNELS_LLM=ON)
 cmake "${common[@]}" \
  -DEXECUTORCH_BUILD_EXTENSION_DATA_LOADER=ON -DEXECUTORCH_BUILD_EXTENSION_FLAT_TENSOR=ON \
  -DEXECUTORCH_BUILD_EXTENSION_MODULE=ON -DEXECUTORCH_BUILD_EXTENSION_TENSOR=ON \
@@ -29,5 +29,6 @@ cmake "${common[@]}" -DSUPPORT_REGEX_LOOKAHEAD=ON -B "$OUT/examples/models/llama
 cmake --build "$OUT/examples/models/llama" --parallel "${JOBS:-2}" --config Release
 runner="$OUT/examples/models/llama/llama_main"
 test -s "$runner"
-readelf -h "$runner" | grep -q AArch64
+python "$SCRIPT_DIR/mobilemoe-elf-audit.py" "$runner" > "$OUT/runner-elf-audit.json"
+cat "$OUT/runner-elf-audit.json"
 sha256sum "$runner"
