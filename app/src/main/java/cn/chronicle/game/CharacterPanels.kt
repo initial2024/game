@@ -21,6 +21,8 @@ import cn.chronicle.core.*
  val p=w.people.find {it.id==chat.person}?:return
  var text by rememberSaveable(p.id){mutableStateOf("")};var approach by rememberSaveable(p.id){mutableStateOf("倾听")}
  var showFeedback by remember {mutableStateOf(false)}
+ var showAuxiliary by remember {mutableStateOf(false)}
+ var auxiliaryEndpoint by remember {mutableStateOf("")};var auxiliaryModel by remember {mutableStateOf("")};var auxiliaryKey by remember {mutableStateOf("")}
  val list=rememberLazyListState()
  LaunchedEffect(chat.records.size,chat.partial){if(chat.records.isNotEmpty())list.animateScrollToItem(chat.records.size-1)}
  Dialog(onDismissRequest={vm.closeChat()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
@@ -31,7 +33,7 @@ import cn.chronicle.core.*
    HorizontalDivider()
    LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=list,verticalArrangement=Arrangement.spacedBy(10.dp)){
     if(chat.records.isEmpty())item {Text("可以询问近况、政策或求学意愿。正式调查、派学和任免需要单独确认。")}
-    itemsIndexed(chat.records){_,d->Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=if(d.role=="user")MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)){Column(Modifier.padding(12.dp)){Text(if(d.role=="user")"你 · 第${d.day}日" else "${p.name} · ${if(d.source=="model")"本地模型"else"规则模板"}",style=MaterialTheme.typography.labelSmall);Text(d.text);TextButton(onClick={onDecree(p.id,d.text)},enabled=!chat.working,modifier=Modifier.testTag("decree-${d.role}")){Text("拟为旨意")}}}}
+    itemsIndexed(chat.records){_,d->Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=if(d.role=="user")MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)){Column(Modifier.padding(12.dp)){Text(if(d.role=="user")"你 · 第${d.day}日" else "${p.name} · ${when(d.source){"model"->"本地模型";"auxiliary"->"本地＋API";else->"规则模板"}}",style=MaterialTheme.typography.labelSmall);Text(d.text);TextButton(onClick={onDecree(p.id,d.text)},enabled=!chat.working,modifier=Modifier.testTag("decree-${d.role}")){Text("拟为旨意")}}}}
     if(chat.partial.isNotBlank())item {Text(chat.partial)}
    }
    if(chat.relationship.isNotBlank())Text("本次：${chat.relationship}",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelSmall)
@@ -41,9 +43,16 @@ import cn.chronicle.core.*
     Row {DialogueEngine.approaches.take(3).forEach {a->FilterChip(selected=a==approach,onClick={approach=a},label={Text(a)})}}
     OutlinedTextField(text,{text=it.take(400)},modifier=Modifier.fillMaxWidth().heightIn(max=120.dp),label={Text("说些什么…")},enabled=!chat.working,maxLines=3)
     Row {if(chat.working)OutlinedButton(onClick={vm.cancelAi()}){Text(if(model.loading)"取消加载"else"取消生成")}else Button(onClick={vm.sendChat(text,approach);text=""},enabled=text.isNotBlank()){Text("发送对话")};ModelPanel(vm,compact=true);if(chat.note.isNotBlank())TextButton(onClick={showFeedback=true}){Text("反馈")}}
+    if(!chat.working)TextButton(onClick={showAuxiliary=true},enabled=text.isNotBlank()){Text("本次使用本地 AI ＋辅助 API")}
    }
   }}
  }
+ if(showAuxiliary)AlertDialog(onDismissRequest={showAuxiliary=false},title={Text("本次辅助 API（可选）")},text={Column(Modifier.verticalScroll(rememberScrollState())){
+  Text("首先由本地模型生成。仅在成功且身份校验通过后，将本次本地原稿发送给你填写的服务商，可能含游戏人物信息。不会上传存档或历史聊天；可能产生服务商费用。默认发送对话不联网。凭证仅留在当前对话界面的内存中。")
+  OutlinedTextField(auxiliaryEndpoint,{auxiliaryEndpoint=it.take(500)},label={Text("HTTPS 完整地址 /chat/completions")},singleLine=true)
+  OutlinedTextField(auxiliaryModel,{auxiliaryModel=it.take(100)},label={Text("模型 ID")},singleLine=true)
+  OutlinedTextField(auxiliaryKey,{auxiliaryKey=it.take(4096)},label={Text("API Key（如服务要求）")},singleLine=true,visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
+ }},confirmButton={TextButton(enabled=AuxiliaryRequest(auxiliaryEndpoint.trim(),auxiliaryModel.trim(),auxiliaryKey).valid()&&text.isNotBlank(),onClick={vm.sendChat(text,approach,AuxiliaryRequest(auxiliaryEndpoint.trim(),auxiliaryModel.trim(),auxiliaryKey));text="";showAuxiliary=false}){Text("同意本次发送")}},dismissButton={TextButton(onClick={showAuxiliary=false;auxiliaryKey=""}){Text("取消")}})
  if(showFeedback)AlertDialog(onDismissRequest={showFeedback=false},title={Text("对话反馈")},text={Text(chat.note)},confirmButton={TextButton(onClick={showFeedback=false}){Text("知道了")}})
 }
 

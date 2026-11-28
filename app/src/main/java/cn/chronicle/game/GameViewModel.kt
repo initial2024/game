@@ -155,7 +155,7 @@ class GameViewModel(app:Application):AndroidViewModel(app) {
   val id=w.familyPeople.getValue(family);models.refreshInstalled();chatMutable.value=ChatState(id,store.dialogues(mutable.value.slot,id,100),note=DialogueEngine.access(w,id)?:"家族交流免费；关系按规则结算，宫廷和备孕安排须单独确认。")
  }}
  fun closeChat(){chatOpenEpoch.incrementAndGet();cancelAi();chatMutable.value=ChatState()}
- fun sendChat(text:String,approach:String){
+ fun sendChat(text:String,approach:String,auxiliary:AuxiliaryRequest?=null){
   if(chatMutable.value.working||mutable.value.busy||text.isBlank())return
   cancelAi();val token=++chatEpoch
   chatMutable.value=chatMutable.value.copy(working=true,partial="",note="正在准备对话…")
@@ -174,22 +174,32 @@ class GameViewModel(app:Application):AndroidViewModel(app) {
     }
     val w=world!!;val p=person!!
     var fallbackReason=""
-    val reply=try {
+    val localReply=try {
      models.ensureLoadedForChat()
      currentCoroutineContext().ensureActive()
      if(token==chatEpoch)chatMutable.value=chatMutable.value.copy(note="本地模型生成中…")
      models.chat(w,p,previous,text){part->if(token==chatEpoch)chatMutable.value=chatMutable.value.copy(partial=part)}
     }catch(e:Exception){currentCoroutineContext().ensureActive();fallbackReason=e.message?.take(160)?:"本地模型未完成生成";SpokenReply(DialogueEngine.fallback(w,p,text),"template")}
+    var enhanced:SpokenReply?=null
+    var auxiliaryNote=""
+    if(auxiliary!=null){
+     if(localReply.source=="model"&&token==chatEpoch&&mutable.value.world?.revision==w.revision&&DialogueEngine.sanitize(w,p,localReply.text)==localReply.text){
+      if(token==chatEpoch)chatMutable.value=chatMutable.value.copy(note="已生成本地原稿，正在调用本次授权的辅助 API…")
+      try{val polished=withTimeout(25000){AuxiliaryAi.polish(auxiliary,localReply.text)};if(DialogueEngine.sanitize(w,p,polished)==polished)enhanced=SpokenReply(polished,"auxiliary") else auxiliaryNote=" · 辅助回复未通过校验"}catch(e:Exception){currentCoroutineContext().ensureActive();auxiliaryNote=" · 辅助请求未完成，保留本地原稿"}
+     }else auxiliaryNote=" · 本地模型未完成或世界已变化，未发送辅助请求"
+    }
     currentCoroutineContext().ensureActive()
     lock.withLock {
      if(token!=chatEpoch||mutable.value.slot!=slot)return@withLock
      val current=mutable.value.world?:return@withLock
      val currentPerson=current.people.find {it.id==p.id}?:return@withLock
      if(!currentPerson.alive){chatMutable.value=chatMutable.value.copy(partial="",note="对方已故，未完成的回复已停止，旧记录仍可查看。");return@withLock}
+     val reply=enhanced?.takeIf {current.revision==w.revision&&DialogueEngine.sanitize(current,currentPerson,it.text)==it.text}?:localReply
+     if(enhanced!=null&&reply==localReply)auxiliaryNote=" · 世界已变化，保留本地原稿"
      val safe=DialogueEngine.sanitize(current,currentPerson,reply.text)?:DialogueEngine.fallback(current,currentPerson,text)
      if(safe!=reply.text)fallbackReason="模型回复未通过当前身份与内容校验"
      val record=DialogueRecord(p.id,"assistant",safe,current.day,if(safe==reply.text)reply.source else "template")
-     store.appendDialogue(slot,record);chatMutable.value=chatMutable.value.copy(records=(chatMutable.value.records+record).takeLast(100),partial="",note=if(record.source=="model")"本地模型回复 · 关系已按规则结算；政策须拟旨确认"else"规则模板回复 · $fallbackReason")
+     store.appendDialogue(slot,record);chatMutable.value=chatMutable.value.copy(records=(chatMutable.value.records+record).takeLast(100),partial="",note=when(record.source){"model"->"本地模型回复 · 关系已按规则结算；政策须拟旨确认$auxiliaryNote";"auxiliary"->"本地原稿＋API润色 · 关系已按规则结算；政策须拟旨确认";else->"规则模板回复 · $fallbackReason$auxiliaryNote"})
     }
    }catch(e:CancellationException){}catch(e:Exception){if(token==chatEpoch)chatMutable.value=chatMutable.value.copy(note=e.message?:"对话未完成",partial="")}
    finally {if(token==chatEpoch)chatMutable.value=chatMutable.value.copy(working=false)}
