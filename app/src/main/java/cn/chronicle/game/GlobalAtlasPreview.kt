@@ -21,15 +21,19 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.unit.dp
 import cn.chronicle.core.*
+import kotlinx.coroutines.*
 
-@Composable internal fun GlobalAtlasPreview(atlas:GlobalAtlas,onClose:()->Unit){
+@Composable internal fun GlobalAtlasPreview(atlas:GlobalAtlas,hash:String,initial:GlobalCampaign?,persist:suspend (GlobalCampaign)->Unit,onClose:()->Unit){
+ val scope=rememberCoroutineScope();var campaign by remember(hash){mutableStateOf(initial)};var saving by remember(hash){mutableStateOf(false)};var failure by remember(hash){mutableStateOf("")}
+ var era by remember(hash){mutableStateOf("古代")};var year by remember(hash){mutableStateOf("1000")};var newName by remember(hash){mutableStateOf("")}
+ fun change(block:()->GlobalCampaign){if(saving)return;saving=true;scope.launch{try{val next=withContext(Dispatchers.Default){block()};persist(next);campaign=next;failure=""}catch(e:CancellationException){throw e}catch(e:Exception){failure=e.message?:"操作失败"}finally{saving=false}}}
  var picked by remember(atlas){mutableStateOf<AtlasSelection?>(null)}
- var home by remember(atlas){mutableStateOf("")}
+ var home by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
  var tab by remember(atlas){mutableStateOf("国家")}
  var zoom by remember(atlas){mutableFloatStateOf(1f)}
  var pan by remember(atlas){mutableStateOf(Offset.Zero)}
  var showCities by remember(atlas){mutableStateOf(true)}
- BackHandler {if(picked!=null)picked=null else onClose()}
+ BackHandler {if(!saving){if(picked!=null)picked=null else onClose()}}
  var selected by remember(atlas){mutableStateOf("")}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas){atlas.regions.associate{it.id to it.sourceOwner}}
@@ -39,16 +43,18 @@ import cn.chronicle.core.*
  val countries=remember(atlas){atlas.countries.associateBy{it.id}}
  fun owner(s:AtlasSelection):String?=when(s.kind){"country"->s.id;"region"->regionOwner[s.id];"city"->cities[s.id]?.regionId?.let{regionOwner[it]};else->null}
  fun select(s:AtlasSelection){picked=s;selected=owner(s).orEmpty()}
- fun countryName(id:String?)=countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
+ fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
  val regionCounts=remember(atlas){atlas.regions.groupingBy{it.sourceOwner}.eachCount()}
  val cityCounts=remember(atlas){atlas.cities.mapNotNull{regionOwner[it.regionId]}.groupingBy{it}.eachCount()}
  val palette=listOf(Color(0xFF80B0A0),Color(0xFFDCAC77),Color(0xFF8BA9D9),Color(0xFFC5A2CE),Color(0xFFD6998B),Color(0xFFA7BC7B))
  val countryColors=remember(atlas){atlas.countries.mapIndexed{i,c->c.id to palette[i%palette.size]}.toMap()}
  Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("全球地图导入预览",style=MaterialTheme.typography.titleLarge);TextButton(onClick=onClose){Text("返回")}}
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("全球地图导入预览",style=MaterialTheme.typography.titleLarge);TextButton(onClick=onClose,enabled=!saving){Text("返回")}}
   Text("${atlas.countries.size} 国家 · ${atlas.regions.size} 区域 · ${atlas.cities.size} 城市 · ${atlas.waters.size} 水域")
   Text(if(atlas.countryLevel)"当前为国家级地图，尚未划分省份。原始现代国家名称不代表历史时期。"else"已存在独立区域。原始国界仅供剧本制作。",style=MaterialTheme.typography.bodySmall)
-  Text("本国候选："+if(home.isBlank())"未选定"else countryName(home),style=MaterialTheme.typography.bodySmall)
+  Text("本国："+if(home.isBlank())"未选定"else countryName(home),style=MaterialTheme.typography.bodySmall)
+  if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+  campaign?.let{c->Text("${c.era} · ${c.year}年 · 本国国库${c.countries.getValue(c.home).treasury}");Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){Button(onClick={change{GlobalCampaignEngine.advance(atlas,c)}},enabled=!saving){Text("推进一年")};TextButton(onClick={picked=AtlasSelection("country",c.home)},enabled=!saving){Text("本国政务")}};Text(c.notes.lastOrNull().orEmpty(),style=MaterialTheme.typography.bodySmall)}
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
    OutlinedButton(onClick={zoom=1f;pan=Offset.Zero}){Text("复位")}
    FilterChip(showCities,{showCities=!showCities},label={Text("城市")})
@@ -93,7 +99,7 @@ import cn.chronicle.core.*
     OutlinedButton(onClick={select(AtlasSelection("city",c.id))},modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text(c.name.ifBlank{c.id});Text(countryName(c.regionId?.let{regionOwner[it]}),style=MaterialTheme.typography.bodySmall)}}
    }
   }
-  Text("独立预览，不替换现有存档。后续全球剧本将使用此地理层。",style=MaterialTheme.typography.bodySmall)
+  Text("独立全球纪年 · 本地地图与进度自动保存 · 初始国情为架空数据",style=MaterialTheme.typography.bodySmall)
  }
  picked?.let{s->
   val id=owner(s);val c=cities[s.id];val r=regions[s.id]
@@ -102,12 +108,37 @@ import cn.chronicle.core.*
    Text("原图国家："+countryName(id))
    if(c!=null){Text("坐标：${c.point.lon}, ${c.point.lat}");Text("区域："+(c.regionId?.let{regions[it]?.sourceName}?.ifBlank{c.regionId.orEmpty()}?:"待确认"))}
    if(id!=null){Text("${regionCounts[id]?:0} 区域 · ${cityCounts[id]?:0} 城市")
-    if(home!=id)OutlinedButton(onClick={home=id}){Text("设为剧本本国候选")}
-    else TextButton(onClick={home=""}){Text("取消本国候选")}
+    val game=campaign
+    if(game==null){
+     if(home!=id)OutlinedButton(onClick={home=id}){Text("选择本国")}
+     else{
+      Row(Modifier.horizontalScroll(rememberScrollState())){GlobalCampaignEngine.eras.forEach{e->FilterChip(era==e,{era=e},label={Text(e)})}}
+      OutlinedTextField(year,{year=it.take(6)},label={Text("开局年份（公元前用负数）")},singleLine=true)
+      Button(onClick={change{GlobalCampaignEngine.create(atlas,hash,id,era,year.toInt(),hash.take(15).toLong(16))}},enabled=!saving&&year.toIntOrNull()?.let{it in -5000..3000}==true){Text("开启全球纪年")}
+     }
+    }else{
+     val n=game.countries.getValue(id)
+     Text("模拟人口${n.population} · 国库${n.treasury} · 税率${n.tax}% · 稳定${n.stability} · 繁荣${n.prosperity}")
+     if(id==game.home){
+      if(c==null){
+       Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={change{GlobalCampaignEngine.setTax(game,-2)}},enabled=!saving&&n.tax>5){Text("减税")};OutlinedButton(onClick={change{GlobalCampaignEngine.setTax(game,2)}},enabled=!saving&&n.tax<35){Text("增税")}}
+       OutlinedTextField(newName,{newName=it.take(50)},label={Text("剧本国名")},singleLine=true)
+       TextButton(onClick={change{GlobalCampaignEngine.renameHome(game,newName)}},enabled=!saving&&newName.isNotBlank()){Text("更改国名")}
+      }else{
+       val level=game.cities.getValue(c.id).development
+       Text("城市发展 $level / 10")
+       Button(onClick={change{GlobalCampaignEngine.invest(atlas,game,c.id)}},enabled=!saving&&level<10&&n.treasury>=20L*level){Text("城市建设 · ${20L*level}")}
+      }
+     }else{
+      Text("与本国关系：${game.diplomacy[id]?:50}")
+      OutlinedButton(onClick={change{GlobalCampaignEngine.envoy(game,id)}},enabled=!saving&&game.countries.getValue(game.home).treasury>=15&&(game.diplomacy[id]?:50)<100){Text("派遣使臣 · 15")}
+     }
+    }
     if(s.kind!="country")TextButton(onClick={select(AtlasSelection("country",id))}){Text("打开所属国家")}
     OutlinedButton(onClick={selected=id;tab="城市";query="";picked=null}){Text("查看所属城市")}
    }
-   Text("独立地理预览；本国候选只在本次预览生效。尚未接入全球财政、外交、建设和人物模拟，不执行当前存档政令。",style=MaterialTheme.typography.bodySmall)
+   Text("全球纪年独立于原存档。现阶段支持财政、城市发展与双边关系；尚无全球战争、人物生涯及历史制度差异。",style=MaterialTheme.typography.bodySmall)
+   if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
   }},confirmButton={TextButton(onClick={picked=null}){Text("关闭")}})
  }
 }

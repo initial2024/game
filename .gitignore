@@ -11,3 +11,6 @@ local.properties
 work/
 node_modules/
 *.p12
+
+# Optional personal-use map injected into local Android builds only
+app/src/main/assets/personal_world.map
