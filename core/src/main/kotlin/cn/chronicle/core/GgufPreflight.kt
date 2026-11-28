@@ -44,6 +44,11 @@ object GgufPreflight {
  fun checkEngine(meta:Metadata,experimental:Boolean){
   require(experimental||meta.architecture !in setOf("qwen3","qwen3moe")){"Qwen3／Qwen3MoE 需要实验引擎"}
  }
+ fun contextCandidates(requested:Int,available:Long,lowMemory:Boolean,meta:Metadata):List<Int>{
+  require(requested in 512..2048)
+  if(lowMemory)return emptyList()
+  return listOf(requested,1024,768,512).distinct().filter{it<=requested&&available>memoryBudget(meta.fileBytes,meta.moe,it)}
+ }
  /** Conservative estimate, not measured memory. Always budget the full weight file. */
  fun memoryBudget(bytes:Long,moe:Boolean,context:Int):Long{
   require(bytes in 1..8589934592L&&context in 512..2048)

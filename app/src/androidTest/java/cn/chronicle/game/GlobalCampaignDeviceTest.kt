@@ -44,7 +44,10 @@ class GlobalCampaignDeviceTest {
    compose.setContent {MaterialTheme{GlobalAtlasPreview(atlas,hash,c,false,{next->withContext(Dispatchers.IO){normal.save(atlas,hash,next)}},{error("No model installed")},{_,_->error("No model installed")},{})}}
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
    compose.onNodeWithText("推进一年").assertIsEnabled().performClick()
-   compose.waitUntil(20000){compose.onAllNodesWithText("1001年",substring=true).fetchSemanticsNodes().isNotEmpty()}
+   compose.waitUntil(20000){compose.onAllNodesWithText("1001年",substring=true).fetchSemanticsNodes().isNotEmpty()||compose.onAllNodesWithTag("global-atlas-error").fetchSemanticsNodes().isNotEmpty()}
+   val errors=compose.onAllNodesWithTag("global-atlas-error").fetchSemanticsNodes()
+   assertTrue("Global campaign error: "+errors.joinToString{it.config.toString()},errors.isEmpty())
+   compose.onNodeWithTag("global-atlas-status").assertTextContains("1001年",substring=true)
    assertEquals("UI committed year must match durable save",1001,normal.open()!!.campaign!!.year)
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
    compose.onNodeWithText("本国政务").performClick()

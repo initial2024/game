@@ -59,9 +59,9 @@ import kotlinx.coroutines.*
   Text("${atlas.countries.size} 国家 · ${atlas.regions.size} 区域 · ${atlas.cities.size} 城市 · ${atlas.waters.size} 水域")
   Text(if(atlas.countryLevel)"当前为国家级地图，尚未划分省份。原始现代国家名称不代表历史时期。"else"已存在独立区域。原始国界仅供剧本制作。",style=MaterialTheme.typography.bodySmall)
   Text("本国："+if(home.isBlank())"未选定"else countryName(home),style=MaterialTheme.typography.bodySmall)
-  if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+  if(failure.isNotBlank())Text(failure,modifier=Modifier.testTag("global-atlas-error"),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
   campaign?.let{c->
-   Text("${c.era} · ${c.year}年 · 国库${c.countries.getValue(c.home).treasury}",style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+   Text("${c.era} · ${c.year}年 · 国库${c.countries.getValue(c.home).treasury}",modifier=Modifier.testTag("global-atlas-status"),style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
     Button(onClick={change{GlobalCampaignEngine.advance(atlas,c)}},enabled=!saving){Text("推进一年")}
     TextButton(onClick={picked=AtlasSelection("country",c.home)},enabled=!saving){Text("本国政务")}

@@ -148,22 +148,35 @@ class ModelManager(private val app:Context) {
   update("正在校验已安装模型…",true)
   try {
    require(model.isFile){"尚未安装模型，请打开模型设置下载或导入 GGUF"}
-   checkHeader(model);val meta=GgufPreflight.inspect(model);GgufPreflight.checkEngine(meta,BuildConfig.EXPERIMENTAL_ENGINE);require(hash(model){caller.ensureActive()}==prefs.getString("sha","")){"模型已被修改或损坏，拒绝加载；请重新下载或导入"}
+   checkHeader(model);require(hash(model){caller.ensureActive()}==prefs.getString("sha","")){"模型已被修改或损坏，拒绝加载；请重新下载或导入"}
+   caller.ensureActive();val meta=GgufPreflight.inspect(model);GgufPreflight.checkEngine(meta,BuildConfig.EXPERIMENTAL_ENGINE)
    val info=ActivityManager.MemoryInfo();(app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
    val requested=minOf(contextLimit,if(info.availMem<2L*1024*1024*1024)768 else 2048)
-   val ctx=listOf(requested,1024,768,512).distinct().filter{it<=requested}.firstOrNull{!info.lowMemory&&info.availMem>GgufPreflight.memoryBudget(meta.fileBytes,meta.moe,it)}
+   val candidates=GgufPreflight.contextCandidates(requested,info.availMem,info.lowMemory,meta)
+   val ctx=candidates.firstOrNull()
    require(ctx!=null){"可用内存不足（按完整权重与缓存预算），继续使用规则模式"}
    caller.ensureActive();update("正在自动加载本地模型…",true)
-   val start=System.nanoTime()
+   val start=System.nanoTime();var loadedContext=ctx
    // JNI can block while mmap/context allocation runs. Keep cancellation asserted even
    // if it arrives just before native load resets its stop flag.
    val watcher=scope.launch(Dispatchers.Default){while(isActive){if(!caller.isActive)runCatching{NativeBridge.cancel()};delay(25)}}
    try {
-    caller.ensureActive();nativeStarted=true
-    require(NativeBridge.load(model.path,threads.coerceAtMost(Runtime.getRuntime().availableProcessors().coerceAtLeast(1)),ctx)){"模型架构不兼容或加载失败"}
-    caller.ensureActive()
+    var last:Exception?=null;var loaded=false
+    for(candidate in candidates){
+     caller.ensureActive();nativeStarted=true
+     update("正在加载 "+meta.architecture+" · 上下文 "+candidate,true)
+     try{
+      require(NativeBridge.load(model.path,threads.coerceAtMost(Runtime.getRuntime().availableProcessors().coerceAtLeast(1)),candidate)){"模型加载失败"}
+      caller.ensureActive();loadedContext=candidate;loaded=true;break
+     }catch(e:CancellationException){throw e}catch(e:Exception){
+      caller.ensureActive();runCatching{NativeBridge.unload()};last=e
+      // Unsupported model failures do not become compatible with a smaller context.
+      if(e.message?.contains("Context allocation failed")!=true)throw e
+     }
+    }
+    if(!loaded)throw last?:IllegalStateException("上下文分配失败")
    }finally {withContext(NonCancellable){watcher.cancelAndJoin()}}
-   activeContext=ctx;mutable.value=mutable.value.copy(loaded=true);update("已加载 · ${meta.architecture} · 上下文 $ctx · ${"%.1f".format((System.nanoTime()-start)/1e9)} 秒")
+   activeContext=loadedContext;mutable.value=mutable.value.copy(loaded=true);update("已加载 · ${meta.architecture} · 上下文 $loadedContext · ${"%.1f".format((System.nanoTime()-start)/1e9)} 秒")
   }catch(e:Throwable){
    if(nativeStarted)runCatching{NativeBridge.unload()}
    mutable.value=mutable.value.copy(loaded=false)
