@@ -29,7 +29,7 @@ import kotlinx.coroutines.*
  AlertDialog(onDismissRequest={if(!busy)close()},title={Text("${c.countries.getValue(id).name} · 虚构角色")},text={Column(Modifier.heightIn(max=460.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
   Text("独立对话，不执行国家命令，不修改存档。",style=MaterialTheme.typography.bodySmall)
   Row(Modifier.horizontalScroll(rememberScrollState())){GlobalDialogue.roles.forEach{r->FilterChip(role==r,{role=r;reply="";original="";source="";external=false;error=""},enabled=!busy,label={Text(r)})}}
-  OutlinedTextField(question,{question=it.take(180)},label={Text("向$role询问")},modifier=Modifier.fillMaxWidth(),enabled=!busy,maxLines=3)
+  OutlinedTextField(question,{question=it.take(180)},label={Text("向${role}询问")},modifier=Modifier.fillMaxWidth(),enabled=!busy,maxLines=3)
   Button(onClick={busy=true;error="";external=false;original="";reply="";val q=question;val selected=card;scope.launch{
    try{original=localChat(selected,q);reply=original;source="本地AI"}
    catch(e:CancellationException){throw e}
