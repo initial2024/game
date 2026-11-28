@@ -4,6 +4,11 @@ on:
     branches: [feature/character-chat-hf-search]
     paths:
       - '.github/workflows/experimental-model.yml'
+      - 'app/src/main/cpp/**'
+      - 'app/src/main/java/cn/chronicle/game/LocalInferenceBackend.kt'
+      - 'app/src/main/java/cn/chronicle/game/ModelManager.kt'
+      - 'app/src/androidTest/java/cn/chronicle/game/Experimental*Test.kt'
+      - 'core/src/main/kotlin/cn/chronicle/core/GgufPreflight.kt'
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +18,7 @@ concurrency:
 jobs:
   candidate:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -79,8 +84,12 @@ jobs:
             adb push "$RUNNER_TEMP/candidate.gguf" /sdcard/Android/data/cn.chronicle.shanhe/files/candidate.gguf
             adb push "$RUNNER_TEMP/moe.gguf" /sdcard/Android/data/cn.chronicle.shanhe/files/moe.gguf
             adb push "$RUNNER_TEMP/moe-manifest.json" /sdcard/Android/data/cn.chronicle.shanhe/files/moe-manifest.json
-            bash scripts/run-device-tests.sh cn.chronicle.game.ExperimentalModelTest "$RUNNER_TEMP/experimental-model-report"
-            bash scripts/run-device-tests.sh cn.chronicle.game.ExperimentalMoeTest "$RUNNER_TEMP/experimental-moe-report"
+            dense_status=0
+            moe_status=0
+            bash scripts/run-device-tests.sh cn.chronicle.game.ExperimentalModelTest "$RUNNER_TEMP/experimental-model-report" || dense_status=$?
+            bash scripts/run-device-tests.sh cn.chronicle.game.ExperimentalMoeTest "$RUNNER_TEMP/experimental-moe-report" || moe_status=$?
+            printf 'dense_status=%s\nmoe_status=%s\n' "$dense_status" "$moe_status"
+            test "$dense_status" = 0 && test "$moe_status" = 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
