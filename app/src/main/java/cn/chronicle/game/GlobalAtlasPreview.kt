@@ -30,7 +30,7 @@ import kotlinx.coroutines.*
  var personName by remember(hash){mutableStateOf("无名君主")};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf("30")};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)}
  var era by remember(hash){mutableStateOf("古代")};var year by remember(hash){mutableStateOf("1000")};var newName by remember(hash){mutableStateOf("")}
  fun change(block:()->GlobalCampaign){if(saving)return;saving=true;scope.launch{try{val next=withContext(Dispatchers.Default){block()};persist(next);campaign=next;failure=""}catch(e:CancellationException){throw e}catch(e:Exception){failure=e.message?:"操作失败"}finally{saving=false}}}
- var showSea by remember(hash){mutableStateOf(false)};var portA by remember(hash){mutableStateOf("")};var portB by remember(hash){mutableStateOf("")};var water by remember(hash){mutableStateOf("")};var narrative by remember(hash){mutableStateOf("")};var narrating by remember(hash){mutableStateOf(false)};var showChronicle by remember(hash){mutableStateOf(false)}
+ var showSea by remember(hash){mutableStateOf(false)};var portA by remember(hash){mutableStateOf("")};var portB by remember(hash){mutableStateOf("")};var water by remember(hash){mutableStateOf("")};var narrative by remember(hash){mutableStateOf("")};var narrating by remember(hash){mutableStateOf(false)};var showChronicle by remember(hash){mutableStateOf(false)};var showDevelopment by remember(hash){mutableStateOf(false)};var showUnits by remember(hash){mutableStateOf(false)}
  var chatCountry by remember(hash){mutableStateOf<String?>(null)}
  var picked by remember(atlas){mutableStateOf<AtlasSelection?>(null)}
  var home by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
@@ -38,7 +38,7 @@ import kotlinx.coroutines.*
  var zoom by remember(atlas){mutableFloatStateOf(1f)}
  var pan by remember(atlas){mutableStateOf(Offset.Zero)}
  var showCities by remember(atlas){mutableStateOf(true)}
- BackHandler {if(!saving){when{showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->confirmWar=null;showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ BackHandler {if(!saving){when{showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->confirmWar=null;showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf("")}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
@@ -67,6 +67,8 @@ import kotlinx.coroutines.*
     TextButton(onClick={picked=AtlasSelection("country",c.home)},enabled=!saving){Text("本国政务")}
     TextButton(onClick={showLife=true},enabled=!saving){Text("人物")}
     TextButton(onClick={showWar=true},enabled=!saving){Text("战事 · ${c.wars.size}")}
+    TextButton(onClick={showUnits=true},enabled=!saving){Text("军政")}
+    TextButton(onClick={showDevelopment=true},enabled=!saving){Text("科技") }
     TextButton(onClick={showSea=true},enabled=!saving){Text("海贸与舰队")}
     TextButton(onClick={showChronicle=true},enabled=!saving){Text("史册与AI")}
     if(c.powerFantasy)TextButton(onClick={showPerks=true},enabled=!saving){Text("爽文特权设置")}
@@ -118,6 +120,41 @@ import kotlinx.coroutines.*
    }
   }
   Text("独立全球纪年 · 本地地图与进度自动保存 · 初始国情为架空数据",style=MaterialTheme.typography.bodySmall)
+ }
+ if(showDevelopment)campaign?.let{game->
+  val n=game.countries.getValue(game.home)
+  AlertDialog(onDismissRequest={if(!saving)showDevelopment=false},title={Text("国家科技与发展")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Text("研究需要资金，次年完成。农业和工艺增加游戏年度收入；航运及教育等级保留为后续制度接口。",style=MaterialTheme.typography.bodySmall)
+   n.research?.let{Text("在研：${GlobalDevelopmentEngine.fieldName(game.era,it.field)} · ${it.dueYear}年完成")}
+   GlobalDevelopmentEngine.fields.forEach{field->
+    val level=n.technology[field]?:0;val cost=GlobalDevelopmentEngine.researchCost(n,field)
+    Text("${GlobalDevelopmentEngine.fieldName(game.era,field)} · $level/5")
+    OutlinedButton(onClick={change{GlobalDevelopmentEngine.research(game,field)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&n.research==null&&level<5&&n.treasury>=cost&&game.year<9999){Text("研究 · $cost")}
+   }
+   if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
+  }},confirmButton={TextButton(onClick={showDevelopment=false},enabled=!saving){Text("关闭")}})
+ }
+ if(showUnits)campaign?.let{game->
+  val n=game.countries.getValue(game.home)
+  val domestic=atlas.regions.filter{regionOwner[it.id]==game.home}
+  var unitName by remember(hash){mutableStateOf("")}
+  var station by remember(hash){mutableStateOf("")}
+  var search by remember(hash){mutableStateOf("")}
+  AlertDialog(onDismissRequest={if(!saving)showUnits=false},title={Text("军政 · 虚构编制")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Text("独立编制暂用于驻地与年度维持；不改变现有抽象战争胜负公式。")
+   OutlinedTextField(search,{search=it.take(80)},label={Text("查找本国驻地")},singleLine=true)
+   domestic.filter{it.sourceName.contains(search,true)||it.id.contains(search,true)}.take(6).forEach{r->FilterChip(station==r.id,{station=r.id},label={Text(r.sourceName.ifBlank{r.id})})}
+   Text("所选驻地：${regions[station]?.sourceName?:station.ifBlank{"未选择"}}")
+   OutlinedTextField(unitName,{unitName=it.take(32)},label={Text("编制名称")},singleLine=true)
+   Button(onClick={change{GlobalUnitEngine.create(atlas,game,station,unitName.trim())}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[station]==game.home&&GlobalLifeEngine.nameValid(unitName.trim())&&game.units.count{it.owner==game.home}<20&&(GlobalCampaignEngine.perk(game,"FREE_BUILD")||n.treasury>=GlobalUnitEngine.cost)){Text("建立编制")}
+   game.units.filter{it.owner==game.home}.forEach{unit->
+    HorizontalDivider();Text("${unit.name} · ${regions[unit.region]?.sourceName?:unit.region} · 状态${unit.readiness}")
+    TextButton(onClick={change{GlobalUnitEngine.relocate(atlas,game,unit.id,station)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[station]==game.home&&station!=unit.region&&regionOwner[unit.region]==game.home){Text("调整至所选驻地")}
+    var confirm by remember(unit.id){mutableStateOf(false)}
+    if(!confirm)TextButton(onClick={confirm=true},enabled=!saving&&GlobalLifeEngine.canGovern(game)){Text("解除编制")}else{TextButton(onClick={change{GlobalUnitEngine.dismiss(game,unit.id)};confirm=false},enabled=!saving){Text("确认解除")};TextButton(onClick={confirm=false}){Text("取消")}}
+   }
+   if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
+  }},confirmButton={TextButton(onClick={showUnits=false},enabled=!saving){Text("关闭")}})
  }
  if(showChronicle)campaign?.let{game->
   AlertDialog(onDismissRequest={showChronicle=false},title={Text("纪年史册与本地 AI")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
