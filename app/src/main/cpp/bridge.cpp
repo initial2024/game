@@ -8,6 +8,12 @@
 #include <android/log.h>
 #include <algorithm>
 
+// Error-only native diagnostics. Do not log prompt or generated content.
+static std::atomic<bool> capture_load_errors{false};
+static void native_log(enum ggml_log_level level,const char* message,void*) {
+ if(capture_load_errors.load() && level==GGML_LOG_LEVEL_ERROR && message)
+  __android_log_print(ANDROID_LOG_ERROR,"ChronicleModelLoader","%.1024s",message);
+}
 static llama_model * model=nullptr;
 static llama_context * ctx=nullptr;
 static std::mutex guard;
@@ -20,13 +26,13 @@ static void clear() { if(ctx) {llama_free(ctx);ctx=nullptr;} if(model) {llama_mo
 extern "C" JNIEXPORT void JNICALL Java_cn_chronicle_game_NativeBridge_cancel(JNIEnv*,jobject) { stop.store(true); }
 extern "C" JNIEXPORT void JNICALL Java_cn_chronicle_game_NativeBridge_unload(JNIEnv*,jobject) { stop.store(true);std::lock_guard<std::mutex> lock(guard);clear(); }
 extern "C" JNIEXPORT jboolean JNICALL Java_cn_chronicle_game_NativeBridge_load(JNIEnv* env,jobject,jstring path,jint threads,jint context) {
- std::lock_guard<std::mutex> lock(guard);clear();stop.store(false);deadline.store(nowms()+120000);llama_backend_init();
+ std::lock_guard<std::mutex> lock(guard);clear();stop.store(false);deadline.store(nowms()+120000);llama_log_set(native_log,nullptr);capture_load_errors.store(true);llama_backend_init();
  const char* p=env->GetStringUTFChars(path,nullptr);
  auto mp=llama_model_default_params();mp.n_gpu_layers=0;mp.use_mmap=true;mp.progress_callback=[](float,void*) {return !abort_run(nullptr);};
  model=llama_model_load_from_file(p,mp);env->ReleaseStringUTFChars(path,p);
- if(!model) {fail(env,"Model load failed or cancelled");return false;}
+ if(!model) {capture_load_errors.store(false);const bool cancelled=stop.load();const bool timed=deadline.load()>0&&nowms()>deadline.load();deadline.store(0);fail(env,cancelled?"Model load cancelled":timed?"Model load timed out":"Model load failed; native loader diagnostic available");return false;}
  auto cp=llama_context_default_params();cp.n_ctx=context;cp.n_batch=128;cp.n_ubatch=64;cp.n_threads=threads;cp.n_threads_batch=threads;cp.flash_attn=false;cp.abort_callback=abort_run;
- ctx=llama_init_from_model(model,cp);deadline.store(0);
+ ctx=llama_init_from_model(model,cp);capture_load_errors.store(false);deadline.store(0);
  if(!ctx) {clear();fail(env,"Context allocation failed");return false;}
  return true;
 }

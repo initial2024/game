@@ -16,6 +16,9 @@ python3 "$SCRIPT_DIR/mobilemoe-elf-audit.py" "$runner" > "$report/runner-elf-aud
 adb shell getconf PAGE_SIZE > "$report/device-page-size.txt"
 adb shell cat /proc/meminfo > "$report/memory-before.txt"
 adb shell getprop ro.build.version.release > "$report/android-version.txt"
+adb shell cat /proc/cpuinfo > "$report/device-cpuinfo.txt"
+# The fused MoE kernel requires NEON dot-product (asimddp). Fail closed on absent capability.
+python3 "$SCRIPT_DIR/mobilemoe-device-check.py" "$report/device-cpuinfo.txt" > "$report/cpu-capability.json"
 bytes=$(wc -c < "$model")
 avail_kib=$(awk '/^MemAvailable:/{print $2; exit}' "$report/memory-before.txt")
 [[ "$avail_kib" =~ ^[0-9]+$ ]]
@@ -31,6 +34,13 @@ adb push "$model" "$remote/model.pte"
 adb push "$tokenizer" "$remote/tokenizer"
 adb push "$prompt" "$remote/prompt.txt"
 adb shell "chmod 700 '$remote/runner'"
+# The latest evidence runner performs its own HWCAP check before opening model weights.
+adb shell "cd '$remote' && ./runner --chronicle_cpu_probe" > "$report/runner-cpu-probe.json"
+python3 - "$report/runner-cpu-probe.json" <<'PY'
+import json,sys
+p=json.load(open(sys.argv[1]))
+if p.get("arm64_dotprod") is not True: raise SystemExit("Native DotProd check failed")
+PY
 for pair in "runner" "model.pte" "tokenizer" "prompt.txt"; do
   case "$pair" in runner) local_file="$runner";; model.pte) local_file="$model";; tokenizer) local_file="$tokenizer";; prompt.txt) local_file="$prompt";; esac
   expected=$(sha256sum "$local_file" | awk '{print $1}')

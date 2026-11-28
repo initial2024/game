@@ -10,6 +10,8 @@ on:
       - 'scripts/test-mobilemoe-evidence.py'
       - 'scripts/mobilemoe-elf-audit.py'
       - 'scripts/test-mobilemoe-elf-audit.py'
+      - 'scripts/mobilemoe-device-check.py'
+      - 'scripts/test-mobilemoe-device-check.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +31,9 @@ jobs:
         with:
           packages: platform-tools
       - name: Validate evidence parser
-        run: python scripts/test-mobilemoe-evidence.py
+        run: |
+          python scripts/test-mobilemoe-evidence.py
+          python scripts/test-mobilemoe-device-check.py
       - name: Prepare pinned tools and source
         run: |
           sdkmanager 'ndk;28.2.13676358'
