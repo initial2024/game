@@ -30,7 +30,7 @@ import kotlinx.coroutines.*
  var personName by remember(hash){mutableStateOf("无名君主")};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf("30")};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)}
  var era by remember(hash){mutableStateOf("古代")};var year by remember(hash){mutableStateOf("1000")};var newName by remember(hash){mutableStateOf("")}
  fun change(block:()->GlobalCampaign){if(saving)return;saving=true;scope.launch{try{val next=withContext(Dispatchers.Default){block()};persist(next);campaign=next;failure=""}catch(e:CancellationException){throw e}catch(e:Exception){failure=e.message?:"操作失败"}finally{saving=false}}}
- var showSea by remember(hash){mutableStateOf(false)};var portA by remember(hash){mutableStateOf("")};var portB by remember(hash){mutableStateOf("")};var water by remember(hash){mutableStateOf("")};var narrative by remember(hash){mutableStateOf("")};var narrating by remember(hash){mutableStateOf(false)};var showChronicle by remember(hash){mutableStateOf(false)};var showDevelopment by remember(hash){mutableStateOf(false)};var showUnits by remember(hash){mutableStateOf(false)};var showCivic by remember(hash){mutableStateOf(false)}
+ var showSea by remember(hash){mutableStateOf(false)};var portA by remember(hash){mutableStateOf("")};var portB by remember(hash){mutableStateOf("")};var water by remember(hash){mutableStateOf("")};var narrative by remember(hash){mutableStateOf("")};var narrating by remember(hash){mutableStateOf(false)};var narrationJob by remember(hash){mutableStateOf<Job?>(null)};var showChronicle by remember(hash){mutableStateOf(false)};var showDevelopment by remember(hash){mutableStateOf(false)};var showUnits by remember(hash){mutableStateOf(false)};var showCivic by remember(hash){mutableStateOf(false)}
  var chatCountry by remember(hash){mutableStateOf<String?>(null)}
  var picked by remember(atlas){mutableStateOf<AtlasSelection?>(null)}
  var home by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
@@ -191,7 +191,8 @@ import kotlinx.coroutines.*
  if(showChronicle)campaign?.let{game->
   AlertDialog(onDismissRequest={showChronicle=false},title={Text("纪年史册与本地 AI")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text("规则史册是事实记录，AI 演绎仅供阅读。",style=MaterialTheme.typography.bodySmall)
-   Button(onClick={if(!narrating){narrating=true;narrative="";scope.launch{try{narrative=localNarrate("虚构纪年 ${game.era} ${game.year}年；"+game.notes.takeLast(4).joinToString("；").takeLast(450))}catch(e:CancellationException){throw e}catch(e:Exception){narrative="本地模型未能生成，原始史册仍有效。"}finally{narrating=false}}}},enabled=!narrating&&!saving){Text(if(narrating)"本地AI演绎中…"else"本地AI演绎史册")}
+   Button(onClick={if(!narrating){narrating=true;narrative="";narrationJob=scope.launch{try{narrative=localNarrate("虚构纪年 ${game.era} ${game.year}年；"+game.notes.takeLast(4).joinToString("；").takeLast(450))}catch(e:CancellationException){narrative="已取消演绎；规则史册仍有效。";throw e}catch(e:Exception){narrative="本地模型未能生成，原始史册仍有效。"}finally{narrating=false;narrationJob=null}}}},enabled=!narrating&&!saving){Text(if(narrating)"本地AI演绎中…"else"本地AI演绎史册")}
+   if(narrating)TextButton(onClick={narrationJob?.cancel()}){Text("取消本地演绎")}
    if(narrative.isNotBlank()){Text("AI演绎（非事实记录）",style=MaterialTheme.typography.labelMedium);Text(narrative)}
    HorizontalDivider()
    game.notes.asReversed().forEach{Text(it,style=MaterialTheme.typography.bodySmall)}

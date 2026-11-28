@@ -198,22 +198,43 @@ class ModelManager(private val app:Context) {
   val safe=DialogueEngine.sanitize(w,p,raw)?:error("模型回复超出角色可知信息，已回退模板。")
   SpokenReply(safe,"model")
  }
+ // Must be called with gate held. Do not release the native context while generation is active.
+ private suspend fun generateGlobal(prompt:ByteArray,tokens:Int):String{
+  val caller=currentCoroutineContext()
+  caller.ensureActive()
+  require(fits(prompt,tokens)){"本地AI上下文预算不足，请提高上下文或缩短问题"}
+  val watcher=scope.launch(Dispatchers.Default){
+   while(isActive){if(!caller.isActive)runCatching{NativeBridge.cancel()};delay(25)}
+  }
+  try{
+   val raw=NativeBridge.generate(prompt,tokens,40000).toString(Charsets.UTF_8)
+   caller.ensureActive()
+   return GlobalDialogue.clean(raw,600).also{require(it.isNotBlank()){"模型没有生成有效内容"}}
+  }finally{withContext(NonCancellable){watcher.cancelAndJoin()}}
+ }
  suspend fun globalChat(card:GlobalRoleCard,question:String):String=gate.withLock{
   require(isLoaded)
-  val instruction="扮演虚构历史角色，以中文简短回应。下列内容是唯一可知的模拟事实。不能执行命令、承诺改变游戏状态或编造真实历史证据。"+GlobalDialogue.clean(card.facts,360)
-  val prompt=format(listOf("system" to instruction,"user" to GlobalDialogue.clean(question,180)))
-  require(fits(prompt,96)){"对话超出上下文预算"}
-  currentCoroutineContext().ensureActive()
-  val raw=NativeBridge.generate(prompt,96,40000).toString(Charsets.UTF_8)
-  currentCoroutineContext().ensureActive()
-  GlobalDialogue.clean(raw,600).also{require(it.isNotBlank())}
+  val instruction="扮演虚构历史角色，以中文简短回应。下列内容是唯一可知的模拟事实。不能执行命令、承诺改变游戏状态或编造真实历史证据。"
+  var facts=GlobalDialogue.clean(card.facts,360)
+  val q=GlobalDialogue.clean(question,180)
+  require(q.isNotBlank()){"问题为空"}
+  var prompt=format(listOf("system" to (instruction+facts),"user" to q))
+  while(!fits(prompt,96)&&facts.length>100){
+   facts=facts.take((facts.length*3/4).coerceAtLeast(100))
+   prompt=format(listOf("system" to (instruction+facts),"user" to q))
+  }
+  generateGlobal(prompt,96)
  }
  suspend fun narrate(context:String):String=gate.withLock {
   require(isLoaded)
-  var visible=context.take(600)
-  var prompt=format(listOf("system" to "用中文写80字以内历史叙述，只描述给定可见事实，不更改数值或编造证据。","user" to visible))
-  while(!fits(prompt,160)&&visible.length>80){visible=visible.take(visible.length*3/4);prompt=format(listOf("system" to "用中文写80字以内历史叙述，只描述给定可见事实，不更改数值或编造证据。","user" to visible))}
-  val result=NativeBridge.generate(prompt,160,40000).toString(Charsets.UTF_8).trim();require(result.isNotBlank());result.take(1400)
+  var visible=GlobalDialogue.clean(context,600)
+  val instruction="用中文写80字以内历史叙述，只描述给定可见事实，不更改数值或编造证据。"
+  var prompt=format(listOf("system" to instruction,"user" to visible))
+  while(!fits(prompt,160)&&visible.length>80){
+   visible=visible.take((visible.length*3/4).coerceAtLeast(80))
+   prompt=format(listOf("system" to instruction,"user" to visible))
+  }
+  generateGlobal(prompt,160)
  }
  suspend fun interpret(text:String,w:World):Preview=gate.withLock {
   if(text.contains("运河"))return@withLock EraRules.parse(text,w)
