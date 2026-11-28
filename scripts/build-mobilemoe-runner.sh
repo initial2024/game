@@ -4,6 +4,7 @@ set -euo pipefail
 : "${ANDROID_NDK:?Set Android NDK r28c directory}"
 : "${EXECUTORCH_SRC:?Set checked-out ExecuTorch v1.6.0 source directory}"
 cd "$EXECUTORCH_SRC"
+[[ "$(basename "$PWD")" == executorch ]] || { echo "Upstream CMake requires source directory named executorch" >&2; exit 2; }
 test "$(git rev-parse HEAD)" = 4776f71b6f0daa5dfc7d758d5836fc1cc0d40154
 grep -q 'Pkg.Revision = 28.2' "$ANDROID_NDK/source.properties"
 TORCH_CMAKE=$(python -c 'import torch; print(torch.utils.cmake_prefix_path)')

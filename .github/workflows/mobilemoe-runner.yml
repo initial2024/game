@@ -28,18 +28,18 @@ jobs:
           sdkmanager 'ndk;28.2.13676358'
           python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
           python -m pip install executorch==1.6.0 cmake==3.31.10
-          git init "$RUNNER_TEMP/et"
-          git -C "$RUNNER_TEMP/et" fetch --depth=1 https://github.com/pytorch/executorch.git 4776f71b6f0daa5dfc7d758d5836fc1cc0d40154
-          git -C "$RUNNER_TEMP/et" checkout --detach FETCH_HEAD
-          git -C "$RUNNER_TEMP/et" submodule update --init --recursive --depth=1
+          git init "$RUNNER_TEMP/executorch"
+          git -C "$RUNNER_TEMP/executorch" fetch --depth=1 https://github.com/pytorch/executorch.git 4776f71b6f0daa5dfc7d758d5836fc1cc0d40154
+          git -C "$RUNNER_TEMP/executorch" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/executorch" submodule update --init --recursive --depth=1
       - name: Build source-only ARM64 runner
         run: |
           set -o pipefail
-          ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" EXECUTORCH_SRC="$RUNNER_TEMP/et" JOBS=2 bash scripts/build-mobilemoe-runner.sh 2>&1 | tee "$RUNNER_TEMP/mobilemoe-build.log"
+          ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" EXECUTORCH_SRC="$RUNNER_TEMP/executorch" JOBS=2 bash scripts/build-mobilemoe-runner.sh 2>&1 | tee "$RUNNER_TEMP/mobilemoe-build.log"
           mkdir -p "$RUNNER_TEMP/mobilemoe-runner"
-          cp "$RUNNER_TEMP/et/cmake-out-android/examples/models/llama/llama_main" "$RUNNER_TEMP/mobilemoe-runner/"
-          cp "$RUNNER_TEMP/et/LICENSE" "$RUNNER_TEMP/mobilemoe-runner/EXECUTORCH-LICENSE"
-          git -C "$RUNNER_TEMP/et" rev-parse HEAD > "$RUNNER_TEMP/mobilemoe-runner/source-revision.txt"
+          cp "$RUNNER_TEMP/executorch/cmake-out-android/examples/models/llama/llama_main" "$RUNNER_TEMP/mobilemoe-runner/"
+          cp "$RUNNER_TEMP/executorch/LICENSE" "$RUNNER_TEMP/mobilemoe-runner/EXECUTORCH-LICENSE"
+          git -C "$RUNNER_TEMP/executorch" rev-parse HEAD > "$RUNNER_TEMP/mobilemoe-runner/source-revision.txt"
           readelf -d "$RUNNER_TEMP/mobilemoe-runner/llama_main" > "$RUNNER_TEMP/mobilemoe-runner/elf-dependencies.txt"
           (cd "$RUNNER_TEMP/mobilemoe-runner"; sha256sum llama_main > SHA256SUMS)
       - uses: actions/upload-artifact@v4
