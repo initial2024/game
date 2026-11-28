@@ -18,7 +18,11 @@ class GlobalWarTest{
   assertEquals("a",GlobalCampaignEngine.owners(atlas,next)["rb"])
   assertEquals(1,next.warHistory.size);assertEquals(0,next.wars.size)
   assertEquals(next,GlobalCampaignEngine.advance(atlas,war))
-  assertEquals(2,GlobalCampaignEngine.invest(atlas,next,"cb").cities.getValue("cb").development)
+  val before=next.cities.getValue("cb").development // NPC may have invested before the annual war resolution.
+  assertFails{GlobalCampaignEngine.invest(atlas,war,"cb")}
+  val developed=GlobalCampaignEngine.invest(atlas,next,"cb")
+  assertEquals(before+1,developed.cities.getValue("cb").development)
+  assertEquals(next.countries.getValue("a").treasury-20L*before,developed.countries.getValue("a").treasury)
   assertFails{GlobalWarEngine.declare(atlas,next,"rc")}
   GlobalCampaignEngine.verify(atlas,next,hash)
  }
