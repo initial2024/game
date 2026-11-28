@@ -1,0 +1,71 @@
+name: Experimental Qwen3 engine verification
+on:
+  push:
+    branches: [feature/character-chat-hf-search]
+    paths:
+      - '.github/workflows/experimental-model.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: chronicle-experimental-model
+  cancel-in-progress: false
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Fetch immutable upstream engine
+        run: |
+          git init "$RUNNER_TEMP/chronicle-llama"
+          git -C "$RUNNER_TEMP/chronicle-llama" fetch --depth=1 https://github.com/ggml-org/llama.cpp.git bc098c3cf0aac93e57e9bda9d95e2456acf88894
+          git -C "$RUNNER_TEMP/chronicle-llama" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/chronicle-llama" rev-parse HEAD)" = bc098c3cf0aac93e57e9bda9d95e2456acf88894
+          grep -q LLM_ARCH_QWEN3MOE "$RUNNER_TEMP/chronicle-llama/src/llama-arch.cpp"
+      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - run: ./gradlew "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" :core:test :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+      - name: Download pinned actual models
+        run: |
+          curl -fL --retry 2 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf -o "$RUNNER_TEMP/baseline.gguf"
+          curl -fL --retry 2 https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/daeb8e2d528a760970442092f6bf1e55c3b659eb/Qwen3-1.7B-Q4_K_M.gguf -o "$RUNNER_TEMP/candidate.gguf"
+          echo "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db  $RUNNER_TEMP/baseline.gguf" | sha256sum -c -
+          echo "d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5  $RUNNER_TEMP/candidate.gguf" | sha256sum -c -
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_4
+          ram-size: 4096M
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -feature -Vulkan
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell mkdir -p /sdcard/Android/data/cn.chronicle.shanhe/files
+            adb push "$RUNNER_TEMP/baseline.gguf" /sdcard/Android/data/cn.chronicle.shanhe/files/baseline.gguf
+            adb push "$RUNNER_TEMP/candidate.gguf" /sdcard/Android/data/cn.chronicle.shanhe/files/candidate.gguf
+            bash scripts/run-device-tests.sh cn.chronicle.game.ExperimentalModelTest "$RUNNER_TEMP/experimental-model-report"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experimental-model-report
+          path: |
+            ${{ runner.temp }}/experimental-model-report
+            core/build/test-results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experimental-arm64-debug-apk
+          path: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk

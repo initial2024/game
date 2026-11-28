@@ -70,13 +70,13 @@ class ModelManager(private val app:Context) {
   }
  }
  @Volatile private var loadingJob:Job?=null
- private val catalogMutable=MutableStateFlow(ModelCatalog.builtIn)
+ private val catalogMutable=MutableStateFlow(ModelCatalog.available(BuildConfig.EXPERIMENTAL_ENGINE))
  val catalog=catalogMutable.asStateFlow()
  private val searchMutable=MutableStateFlow("")
  val searchStatus=searchMutable.asStateFlow()
  fun advice():ModelCatalog.Advice {
   val info=ActivityManager.MemoryInfo();(app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
-  return ModelCatalog.recommend(info.availMem,info.totalMem,Runtime.getRuntime().availableProcessors(),Build.SUPPORTED_ABIS.any {it=="arm64-v8a"})
+  return ModelCatalog.recommend(info.availMem,info.totalMem,Runtime.getRuntime().availableProcessors(),Build.SUPPORTED_ABIS.any {it=="arm64-v8a"},BuildConfig.EXPERIMENTAL_ENGINE)
  }
  fun deviceText():String {
   val info=ActivityManager.MemoryInfo();(app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
@@ -289,7 +289,8 @@ class ModelManager(private val app:Context) {
       TextButton(onClick={advice=manager.advice()}){Text("重新检测手机内存")}
       TextButton(onClick={manager.threads=advice.threads;manager.contextLimit=advice.context;threads=advice.threads.toFloat();context=advice.context.toFloat()}){Text("采用建议线程与上下文")}
       Text("推荐来自内存预算估算，不代表手机性能实测。GGUF 的架构与聊天模板须经实际加载验证。搜索不限制模型家族。",style=MaterialTheme.typography.bodySmall)
-      ModelCatalog.builtIn.forEach {spec->OutlinedButton(onClick={propose(spec)},enabled=!state.working&&!state.loaded,modifier=Modifier.fillMaxWidth()){Text("${spec.label} · ${spec.bytes/1048576} MiB")}}
+      Text(if(BuildConfig.EXPERIMENTAL_ENGINE)"实验引擎：Qwen3／Qwen3MoE／OLMoE 架构候选。MoE 内存按全部权重估算，非激活参数。"else"稳定引擎：Qwen3 1.7B 与新 MoE 尚待实验版本验收。",style=MaterialTheme.typography.bodySmall)
+      ModelCatalog.available(BuildConfig.EXPERIMENTAL_ENGINE).forEach {spec->OutlinedButton(onClick={propose(spec)},enabled=!state.working&&!state.loaded,modifier=Modifier.fillMaxWidth()){Text("${spec.label} · ${spec.bytes/1048576} MiB")}}
      }
      1->{if(hub.selected==null){
        OutlinedTextField(query,{query=it.take(120)},label={Text("Hugging Face 关键词 / 作者 / 模型名")},singleLine=true,modifier=Modifier.fillMaxWidth())

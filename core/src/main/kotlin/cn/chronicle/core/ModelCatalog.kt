@@ -18,12 +18,15 @@ object ModelCatalog {
   ModelSpec("Qwen/Qwen2.5-0.5B-Instruct-GGUF","9217f5db79a29953eb74d5343926648285ec7e67","qwen2.5-0.5b-instruct-q3_k_m.gguf",432041824,"590d2479d401db206fe12a4562294d2de6211e06338a6e34fbad64b32f1469d0","apache-2.0","Qwen2.5 0.5B · Q3_K_M"),
   ModelSpec("Qwen/Qwen2.5-1.5B-Instruct-GGUF","91cad51170dc346986eccefdc2dd33a9da36ead9","qwen2.5-1.5b-instruct-q4_k_m.gguf",1117320736,"6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e","apache-2.0","Qwen2.5 1.5B · Q4_K_M")
  )
+ // Candidate is not offered by the stable engine.
+ val qwen3Candidate=ModelSpec("ggml-org/Qwen3-1.7B-GGUF","daeb8e2d528a760970442092f6bf1e55c3b659eb","Qwen3-1.7B-Q4_K_M.gguf",1282439264L,"d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5","apache-2.0","Qwen3 1.7B · Q4_K_M · 实验")
+ fun available(experimental:Boolean)=if(experimental)builtIn+qwen3Candidate else builtIn
  data class Advice(val model:ModelSpec?,val context:Int,val threads:Int,val text:String)
- fun recommend(available:Long,total:Long,cores:Int,arm64:Boolean):Advice {
+ fun recommend(available:Long,total:Long,cores:Int,arm64:Boolean,experimental:Boolean=false):Advice {
   val mib=1024L*1024
   if(!arm64 || available<1200*mib) return Advice(null,512,1,"当前可用内存偏低或不是 ARM64，建议规则模式。释放内存后可重新评估。")
-  val model=when{available>=3500*mib&&total>=6000*mib->builtIn[2];available<2000*mib->builtIn[1];else->builtIn[0]}
-  val large=if(model==builtIn[2]) "优先中文人物对话与历史叙事质量；若延迟或发热过高，降级0.5B。" else "优先控制内存，暂不推荐更大的模型。"
+  val model=when{experimental&&available>=4500*mib&&total>=7000*mib->qwen3Candidate;available>=3500*mib&&total>=6000*mib->builtIn[2];available<2000*mib->builtIn[1];else->builtIn[0]}
+  val large=if(model==qwen3Candidate) "实验版1.7B；需设备实测，非正式兼容承诺。" else if(model==builtIn[2]) "优先中文人物对话与历史叙事质量；若延迟或发热过高，降级0.5B。" else "优先控制内存，暂不推荐更大的模型。"
   return Advice(model,if(available>=4000*mib) 2048 else if(available>=2000*mib) 1024 else 512,cores.coerceIn(1,4),"按当前内存建议 ${model.label}。$large 此建议不代表已测得的手机速度或叙事质量。")
  }
 }

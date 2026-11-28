@@ -68,9 +68,20 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_cn_chronicle_game_NativeBridge_form
  std::vector<std::string> roles,contents;roles.reserve(size);contents.reserve(size);size_t total=0;
  for(int i=0;i<size;i++){auto role=(jstring)env->GetObjectArrayElement(roleArray,i);auto bytes=(jbyteArray)env->GetObjectArrayElement(contentArray,i);const char* r=env->GetStringUTFChars(role,nullptr);roles.emplace_back(r);env->ReleaseStringUTFChars(role,r);env->DeleteLocalRef(role);int n=env->GetArrayLength(bytes);total+=n;if(total>32768){env->DeleteLocalRef(bytes);fail(env,"Chat context too large");return nullptr;}contents.emplace_back(n,'\0');env->GetByteArrayRegion(bytes,0,n,reinterpret_cast<jbyte*>(contents.back().data()));env->DeleteLocalRef(bytes);if(roles.back()!="user"&&roles.back()!="assistant"&&roles.back()!="system"){fail(env,"Invalid chat role");return nullptr;}}
  const char* requested=env->GetStringUTFChars(overrideName,nullptr);std::string selected(requested);env->ReleaseStringUTFChars(overrideName,requested);
- const char* tmpl=selected=="auto"?llama_model_chat_template(model,nullptr):selected.c_str();if(!tmpl){fail(env,"GGUF has no chat template; select an Instruct model or a supported template");return nullptr;}
+ bool qwen3=false;
+#ifdef CHRONICLE_EXPERIMENTAL_ENGINE
+ char arch[64]={0};
+ if(llama_model_meta_val_str(model,"general.architecture",arch,sizeof(arch))>0)qwen3=std::string(arch)=="qwen3"||std::string(arch)=="qwen3moe";
+#endif
+ const char* tmpl=selected=="auto"?(qwen3?"chatml":llama_model_chat_template(model,nullptr)):selected.c_str();if(!tmpl){fail(env,"GGUF has no chat template; select an Instruct model or a supported template");return nullptr;}
  std::vector<llama_chat_message> messages;for(int i=0;i<size;i++)messages.push_back({roles[i].c_str(),contents[i].c_str()});std::vector<char> buffer(total*3+4096);
  int count=llama_chat_apply_template(tmpl,messages.data(),messages.size(),true,buffer.data(),buffer.size());if(count>int(buffer.size())&&count<=65536){buffer.resize(count);count=llama_chat_apply_template(tmpl,messages.data(),messages.size(),true,buffer.data(),buffer.size());}
  if(count<0||count>int(buffer.size())){fail(env,"Chat template unsupported by this inference engine; choose a supported template");return nullptr;}
+ // Qwen3 is a hybrid thinking model. Prefill a closed thinking block for short game dialogue.
+ if(qwen3&&(selected=="auto"||selected=="chatml")){
+  const std::string suffix="<think>\n\n</think>\n\n";
+  if(count+suffix.size()>65536){fail(env,"Chat context too large");return nullptr;}
+  buffer.resize(count);buffer.insert(buffer.end(),suffix.begin(),suffix.end());count=buffer.size();
+ }
  auto result=env->NewByteArray(count);env->SetByteArrayRegion(result,0,count,reinterpret_cast<const jbyte*>(buffer.data()));return result;
 }
