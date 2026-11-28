@@ -3,7 +3,7 @@ package cn.chronicle.core
 import kotlinx.serialization.Serializable
 import kotlin.random.Random
 
-@Serializable data class GlobalPerson(val id:Int,val name:String,val role:String,val startYear:Int,val age:Int,val ability:Int=35,val reputation:Int=0,val wealth:Long=30,val health:Int=100,val yearlyActions:Int=0,val achievements:Int=0,val initialStability:Int,val initialProsperity:Int,val initialTreasury:Long,val alive:Boolean=true,val retired:Boolean=false)
+@Serializable data class GlobalPerson(val id:Int,val name:String,val role:String,val startYear:Int,val age:Int,val ability:Int=35,val reputation:Int=0,val wealth:Long=30,val health:Int=100,val yearlyActions:Int=0,val achievements:Int=0,val initialStability:Int,val initialProsperity:Int,val initialTreasury:Long,val alive:Boolean=true,val retired:Boolean=false,val career:List<String> = emptyList())
 @Serializable data class GlobalLifeRecord(val id:Int,val name:String,val role:String,val startYear:Int,val endYear:Int,val age:Int,val reason:String,val title:String,val facts:List<String>,val assisted:Boolean)
 object GlobalLifeEngine {
  val roles=listOf("君主","皇族","官员","将领","商人","平民")
@@ -33,6 +33,8 @@ object GlobalLifeEngine {
   }
   return c.copy(actor=next.copy(yearlyActions=p.yearlyActions+1))
  }
+ fun promotion(c:GlobalCampaign):String? {val p=c.actor?:return null;if(!p.alive||p.retired||p.yearlyActions>=3)return null;return when(p.role){"平民"->if(p.ability>=55&&p.reputation>=18)"官员"else if(p.wealth>=100)"商人"else null;"商人"->if(p.ability>=65&&p.reputation>=30)"官员"else null;"皇族"->if(p.ability>=60&&p.reputation>=20)"将领"else null;"官员"->if(p.ability>=80&&p.reputation>=45)"将领"else null;else->null}}
+ fun promote(c:GlobalCampaign):GlobalCampaign {val p=c.actor?:error("尚未建立人物");val role=promotion(c)?:error("升迁条件未达成");return c.copy(actor=p.copy(role=role,yearlyActions=p.yearlyActions+1,career=p.career+"${c.year}年：${p.role} → $role"))}
  fun retire(c:GlobalCampaign):GlobalCampaign=close(c,"主动退隐",false)
  private fun close(c:GlobalCampaign,reason:String,death:Boolean):GlobalCampaign{
   val p=c.actor?:error("没有人物")
@@ -52,6 +54,7 @@ object GlobalLifeEngine {
   val facts=buildList{
    add("能力${p.ability} · 声望${p.reputation} · 个人财富${p.wealth} · 实际行动成果${p.achievements}")
    if(p.role=="君主")add("国家稳定 ${p.initialStability} → ${n.stability}；繁荣 ${p.initialProsperity} → ${n.prosperity}；国库 ${p.initialTreasury} → ${n.treasury}")
+   if(p.career.isNotEmpty())add("身份历程："+p.career.joinToString("；"))
    add("仅为虚构游戏人物评价；国家变化不全部归因于个人。")
   }
   val record=GlobalLifeRecord(p.id,p.name,p.role,p.startYear,c.year,p.age,reason,title,facts,c.powerFantasy)
@@ -72,6 +75,7 @@ object GlobalLifeEngine {
   require(c.lifeRecords.all{it.id>0&&nameValid(it.name)&&it.role in roles&&it.startYear<=it.endYear&&it.endYear<=c.year&&it.age in 18..100&&it.facts.size<=8})
   c.actor?.let{p->
    require(p.id>0&&nameValid(p.name)&&p.role in roles&&p.startYear<=c.year&&p.age in 18..100&&p.ability in 0..100&&p.reputation in 0..100&&p.wealth in 0..1000000L&&p.health in 0..100&&p.yearlyActions in 0..3&&p.achievements>=0&&p.initialStability in 0..100&&p.initialProsperity in 0..100&&p.initialTreasury in 0..100000000000L)
+   require(p.career.size<=6&&p.career.all{it.length<=80})
    require(c.lifeRecords.any{it.id==p.id}==(!p.alive||p.retired))
    require(!p.alive||p.health>0)
   }

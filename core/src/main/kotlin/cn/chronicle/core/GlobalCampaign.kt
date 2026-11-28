@@ -8,7 +8,7 @@ import kotlin.random.Random
 @Serializable data class GlobalCityState(val development:Int=1)
 @Serializable data class GlobalCampaign(val mapHash:String,val home:String,val era:String,val year:Int,val seed:Long,
  val countries:Map<String,GlobalCountryState>,val cities:Map<String,GlobalCityState>,
- val diplomacy:Map<String,Int> = emptyMap(),val notes:List<String> = emptyList(),val powerFantasy:Boolean=false,val regionOwners:Map<String,String> = emptyMap(),val disabledPerks:Set<String> = setOf("LONG_LIFE"),val actor:GlobalPerson?=null,val lifeRecords:List<GlobalLifeRecord> = emptyList())
+ val diplomacy:Map<String,Int> = emptyMap(),val notes:List<String> = emptyList(),val powerFantasy:Boolean=false,val regionOwners:Map<String,String> = emptyMap(),val disabledPerks:Set<String> = setOf("LONG_LIFE"),val actor:GlobalPerson?=null,val lifeRecords:List<GlobalLifeRecord> = emptyList(),val warOwners:Map<String,String> = emptyMap(),val wars:List<GlobalWar> = emptyList(),val warHistory:List<GlobalWarRecord> = emptyList())
 object GlobalCampaignEngine {
  val perks=linkedMapOf("TREASURY" to "国库补满","PROSPERITY" to "稳定繁荣强化","POPULATION" to "人口翻倍","FREE_BUILD" to "免费建设","FREE_ENVOY" to "免费使臣","MAX_CITIES" to "城市满级","MAX_RELATION" to "外交满值","ANNEX" to "领地接管","LONG_LIFE" to "长生不老")
  fun perk(c:GlobalCampaign,id:String)=c.powerFantasy&&id in perks&&id !in c.disabledPerks
@@ -33,9 +33,10 @@ object GlobalCampaignEngine {
   require(c.powerFantasy||c.regionOwners.isEmpty()){"普通模式不可包含爽文领地接管记录"}
   require(c.disabledPerks.all{it in perks})
   GlobalLifeEngine.verify(c)
+  GlobalWarEngine.verify(atlas,c)
   require(c.cities.values.all{it.development in 1..10}&&c.diplomacy.keys.all{it!=c.home&&it in c.countries}&&c.diplomacy.values.all{it in 0..100}&&c.notes.size<=32)
  }
- fun owners(atlas:GlobalAtlas,c:GlobalCampaign?)=atlas.regions.associate{it.id to (c?.regionOwners?.get(it.id)?:it.sourceOwner)}
+ fun owners(atlas:GlobalAtlas,c:GlobalCampaign?)=atlas.regions.associate{it.id to (c?.regionOwners?.get(it.id)?:c?.warOwners?.get(it.id)?:it.sourceOwner)}
  private fun note(c:GlobalCampaign,text:String)=c.copy(notes=(c.notes+text).takeLast(32))
  private fun updateHome(c:GlobalCampaign,n:GlobalCountryState)=c.copy(countries=c.countries+(c.home to n))
  fun setTax(c:GlobalCampaign,delta:Int):GlobalCampaign {
@@ -71,7 +72,7 @@ object GlobalCampaignEngine {
   val updated=when(kind){
    "TREASURY"->n.copy(treasury=100000000000L)
    "PROSPERITY"->n.copy(stability=100,prosperity=100)
-   "POPULATION"->n.copy(tax=tax,population=(n.population*2).coerceAtMost(100000000000L))
+   "POPULATION"->n.copy(population=(n.population*2).coerceAtMost(100000000000L))
    else->error("未知爽文功能")
   }
   return note(updateHome(c,updated),"【爽文】第${c.year}年：${when(kind){"TREASURY"->"国库补满";"PROSPERITY"->"稳定与繁荣满值";else->"人口翻倍"}}。")
@@ -100,12 +101,12 @@ object GlobalCampaignEngine {
   val urban=atlas.cities.mapNotNull{city->owners[city.regionId]?.let{it to c.cities.getValue(city.id).development}}.groupingBy{it.first}.fold(0){acc,item->acc+item.second}
   val next=c.countries.mapValues{(id,n)->
    val rng=Random(c.seed xor (c.year.toLong()*1000003L) xor id.hashCode().toLong())
-   val tax=if(id==c.home)n.tax else when{n.stability<40->(n.tax-2).coerceAtLeast(5);n.treasury<20&&n.stability>=55->(n.tax+2).coerceAtMost(35);else->n.tax}
+   val tax=if(id==c.home&&GlobalLifeEngine.canGovern(c))n.tax else when{n.stability<40->(n.tax-2).coerceAtLeast(5);n.treasury<20&&n.stability>=55->(n.tax+2).coerceAtMost(35);else->n.tax}
    val income=(n.population/1000*tax/100+(urban[id]?:0)).coerceAtLeast(1)
    val expense=(n.population/6000+5).coerceAtLeast(1)
    val growth=if(n.stability>=40)rng.nextInt(0,if(c.era in listOf("古代","中世纪"))2 else 3) else -1
    val stability=(n.stability+(if(tax>25)-2 else if(tax<12)1 else 0)+if(n.treasury+income<expense)-2 else 0).coerceIn(0,100)
-   n.copy(population=(n.population+n.population*growth/100).coerceIn(1,100000000000L),treasury=(n.treasury+income-expense).coerceIn(0,100000000000L),stability=stability,prosperity=(n.prosperity+if(income>=expense)1 else -1).coerceIn(0,100))
+   n.copy(tax=tax,population=(n.population+n.population*growth/100).coerceIn(1,100000000000L),treasury=(n.treasury+income-expense).coerceIn(0,100000000000L),stability=stability,prosperity=(n.prosperity+if(income>=expense)1 else -1).coerceIn(0,100))
   }
   val states=next.toMutableMap();val cities=c.cities.toMutableMap()
   val cityGroups=atlas.cities.filter{owners[it.regionId]!=null}.groupBy{owners[it.regionId]!!}
@@ -119,6 +120,6 @@ object GlobalCampaignEngine {
    if(n.treasury>=cost+50){cities[choice.id]=old.copy(development=old.development+1);states[id]=n.copy(treasury=n.treasury-cost);built++}
   }
   val updated=note(c.copy(year=c.year+1,countries=states,cities=cities),"第${c.year+1}年：${next.size}国财政、人口与稳定结算；自主城市建设${built}项；本国国库${states.getValue(c.home).treasury}。")
-  return GlobalLifeEngine.advance(updated)
+  return GlobalLifeEngine.advance(GlobalWarEngine.advance(atlas,updated))
  }
 }
