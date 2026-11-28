@@ -8,7 +8,7 @@ import kotlin.random.Random
 @Serializable data class GlobalCityState(val development:Int=1)
 @Serializable data class GlobalCampaign(val mapHash:String,val home:String,val era:String,val year:Int,val seed:Long,
  val countries:Map<String,GlobalCountryState>,val cities:Map<String,GlobalCityState>,
- val diplomacy:Map<String,Int> = emptyMap(),val notes:List<String> = emptyList(),val powerFantasy:Boolean=false,val regionOwners:Map<String,String> = emptyMap(),val disabledPerks:Set<String> = setOf("LONG_LIFE"),val actor:GlobalPerson?=null,val lifeRecords:List<GlobalLifeRecord> = emptyList(),val warOwners:Map<String,String> = emptyMap(),val wars:List<GlobalWar> = emptyList(),val warHistory:List<GlobalWarRecord> = emptyList(),val seaRoutes:List<GlobalSeaRoute> = emptyList(),val seaConflict:GlobalSeaConflict?=null,val seaAccess:GlobalSeaAccess?=null,val marriages:List<GlobalMarriage> = emptyList(),val children:List<GlobalChild> = emptyList(),val localOffices:Map<String,GlobalLocalOffice> = emptyMap(),val units:List<GlobalUnit> = emptyList(),val nextUnitId:Int=1,val civic:GlobalCivicState?=null,val social:GlobalSocialState=GlobalSocialState(),val autonomousFamilies:Set<Int> = emptySet(),val nominatedHeirs:Map<Int,Int> = emptyMap(),val tradePartners:Set<String> = emptySet(),val month:Int=0,val marches:List<GlobalMarch> = emptyList(),val truces:List<GlobalTruce> = emptyList(),val autonomousWorld:Boolean=false,val foreignRelations:List<GlobalForeignRelation> = emptyList())
+ val diplomacy:Map<String,Int> = emptyMap(),val notes:List<String> = emptyList(),val powerFantasy:Boolean=false,val regionOwners:Map<String,String> = emptyMap(),val disabledPerks:Set<String> = setOf("LONG_LIFE"),val actor:GlobalPerson?=null,val lifeRecords:List<GlobalLifeRecord> = emptyList(),val warOwners:Map<String,String> = emptyMap(),val wars:List<GlobalWar> = emptyList(),val warHistory:List<GlobalWarRecord> = emptyList(),val seaRoutes:List<GlobalSeaRoute> = emptyList(),val seaConflict:GlobalSeaConflict?=null,val seaAccess:GlobalSeaAccess?=null,val marriages:List<GlobalMarriage> = emptyList(),val children:List<GlobalChild> = emptyList(),val localOffices:Map<String,GlobalLocalOffice> = emptyMap(),val units:List<GlobalUnit> = emptyList(),val nextUnitId:Int=1,val civic:GlobalCivicState?=null,val social:GlobalSocialState=GlobalSocialState(),val autonomousFamilies:Set<Int> = emptySet(),val nominatedHeirs:Map<Int,Int> = emptyMap(),val tradePartners:Set<String> = emptySet(),val month:Int=0,val marches:List<GlobalMarch> = emptyList(),val truces:List<GlobalTruce> = emptyList(),val autonomousWorld:Boolean=false,val foreignRelations:List<GlobalForeignRelation> = emptyList(),val regionalDevelopment:Map<String,Int> = emptyMap())
 object GlobalCampaignEngine {
  val perks=linkedMapOf("TREASURY" to "国库补满","PROSPERITY" to "稳定繁荣强化","POPULATION" to "人口翻倍","FREE_BUILD" to "免费建设","FREE_ENVOY" to "免费使臣","MAX_CITIES" to "城市满级","MAX_RELATION" to "外交满值","ANNEX" to "领地接管","LONG_LIFE" to "长生不老","PERSON_BOOST" to "人物属性强化","PERSON_WEALTH" to "个人财富补满")
  fun perk(c:GlobalCampaign,id:String)=c.powerFantasy&&id in perks&&id !in c.disabledPerks
@@ -40,6 +40,7 @@ object GlobalCampaignEngine {
   GlobalMarchEngine.verify(atlas,c)
   GlobalPeaceEngine.verify(c)
   GlobalNpcEngine.verify(c)
+  GlobalRegionalEconomy.verify(atlas,c)
   GlobalSeaEngine.verify(atlas,c)
   GlobalDevelopmentEngine.verify(c)
   GlobalUnitEngine.verify(atlas,c)
@@ -117,11 +118,12 @@ object GlobalCampaignEngine {
  private fun advanceYear(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign {
   require(c.year<9999){"达到模拟年份上限"}
   val owners=owners(atlas,c)
+  val regional=GlobalRegionalEconomy.income(c,owners)
   val urban=atlas.cities.mapNotNull{city->owners[city.regionId]?.let{it to c.cities.getValue(city.id).development}}.groupingBy{it.first}.fold(0){acc,item->acc+item.second}
   val next=c.countries.mapValues{(id,n)->
    val rng=Random(c.seed xor (c.year.toLong()*1000003L) xor id.hashCode().toLong())
    val tax=if(id==c.home&&GlobalLifeEngine.canGovern(c))n.tax else when{n.stability<40->(n.tax-2).coerceAtLeast(5);n.treasury<20&&n.stability>=55->(n.tax+2).coerceAtMost(35);else->n.tax}
-   val income=(n.population/1000*tax/100+(urban[id]?:0)+GlobalDevelopmentEngine.technologyIncome(n)).coerceAtLeast(1)
+   val income=(n.population/1000*tax/100+(urban[id]?:0)+GlobalDevelopmentEngine.technologyIncome(n)+(regional[id]?:0L)).coerceAtLeast(1)
    val expense=(n.population/6000+5).coerceAtLeast(1)
    val growth=if(n.stability>=40)rng.nextInt(0,if(c.era in listOf("古代","中世纪"))2 else 3) else -1
    val stability=(n.stability+(if(tax>25)-2 else if(tax<12)1 else 0)+if(n.treasury+income<expense)-2 else 0).coerceIn(0,100)
@@ -151,6 +153,6 @@ object GlobalCampaignEngine {
   val society=GlobalSocialEngine.advance(civic)
   val family=GlobalFamilyEngine.advance(society)
   val life=GlobalLifeEngine.advance(family)
-  return GlobalNpcEngine.advance(atlas,life)
+  return GlobalNpcEngine.advance(atlas,life,blockedSeaTrade)
  }
 }

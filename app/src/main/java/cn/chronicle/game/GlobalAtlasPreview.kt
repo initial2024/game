@@ -102,7 +102,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   Box(Modifier.weight(1f).fillMaxWidth()){
    AtlasMapSurface(atlas,regionOwner,home,selected,showCities,showUnitMarkers,campaign?.wars?.map{it.target}?.toSet().orEmpty(),campaign?.units.orEmpty(),camera,::select,Modifier.fillMaxSize(),campaign,layer,showNames,movingUnit)
    Surface(Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(6.dp),color=Color(0xD921323B),shape=MaterialTheme.shapes.small){
-    Text(when(layer){"外交"->"本国 青 · 敌对 红 · 友好 绿";"发展"->"颜色越亮 · 城市平均发展越高";else->"本国 青 · 选中 金 · 战区 红 · 驻地 圆点"},color=Color.White,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(6.dp))
+    Text(when(layer){"外交"->"本国 青 · 敌对 红 · 友好 绿";"发展"->"颜色越亮 · 城市平均发展越高";"资源"->"架空资源：绿 农业 · 褐 矿业 · 蓝 商贸 · 越亮开发越高";else->"本国 青 · 选中 金 · 战区 红 · 驻地 圆点"},color=Color.White,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(6.dp))
    }
   }
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
@@ -111,7 +111,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    FilterChip(showCities,{showCities=!showCities},label={Text("城市")})
    FilterChip(showUnitMarkers,{showUnitMarkers=!showUnitMarkers},label={Text("驻地")})
    FilterChip(showNames,{showNames=!showNames},label={Text("国名")})
-   TextButton(onClick={layer=when(layer){"疆域"->"外交";"外交"->"发展";else->"疆域"}}){Text("图层：$layer")}
+   TextButton(onClick={layer=when(layer){"疆域"->"外交";"外交"->"发展";"发展"->"资源";else->"疆域"}}){Text("图层：$layer")}
    if(selected.isNotBlank())TextButton(onClick={selected=""}){Text("清除选中")}
   }
   Text(if(saving)"正在保存地图进度…"else campaign?.notes?.lastOrNull()?.take(90)?:("双指缩放、拖动 · 点疆域或城市 · "+if(atlas.countryLevel)"国家级地图"else"独立区域地图"),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -301,7 +301,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   AlertDialog(onDismissRequest={picked=null},title={Text((c?.name?:r?.sourceName?:countryName(id)).ifBlank{s.id})},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text(when{id==null->"归属待确认";home.isEmpty()->"未设玩家国家";id==home->"剧本本国";else->"剧本外国"})
    Text("当前归属："+countryName(id))
-   if(r!=null&&campaign!=null&&id==home){campaign?.units?.filter{it.region==r.id&&it.owner==home}?.forEach{u->Text("${u.name} · 战备${u.readiness}");TextButton(onClick={movingUnit=u.id;picked=null;failure=""},enabled=!saving&&campaign?.let{GlobalLifeEngine.canGovern(it)}==true){Text("选择地图调防")}}}
+   if(r!=null&&campaign!=null&&id==home){campaign?.units?.filter{it.region==r.id&&it.owner==home}?.forEach{u->Text("${u.name} · 战备${u.readiness}");TextButton(onClick={movingUnit=u.id;picked=null;failure=""},enabled=!saving&&campaign?.let{GlobalLifeEngine.canGovern(it)&&!GlobalMarchEngine.locked(it,u.id)}==true){Text("选择地图调防")}}}
    if(r!=null&&regionOwner[r.id]!=r.sourceOwner)Text("原始地图归属："+(countries[r.sourceOwner]?.sourceName?:r.sourceOwner))
    if(c!=null){Text("坐标：${c.point.lon}, ${c.point.lat}");Text("区域："+(c.regionId?.let{regions[it]?.sourceName}?.ifBlank{c.regionId.orEmpty()}?:"待确认"))}
    if(id!=null){Text("${regionCounts[id]?:0} 区域 · ${cityCounts[id]?:0} 城市")
@@ -319,6 +319,20 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
      TextButton(onClick={picked=null;chatCountry=id},enabled=!saving){Text("与该国虚构角色交谈")}
      if(c!=null&&GlobalLifeEngine.canGovern(game))TextButton(onClick={if(id==game.home)portA=c.id else portB=c.id;picked=null;showSea=true},enabled=!saving){Text(if(id==game.home)"设为架空本国港口"else"设为架空外国港口")}
      Text("模拟人口${n.population} · 国库${n.treasury} · 税率${n.tax}% · 稳定${n.stability} · 繁荣${n.prosperity}")
+     val economyRegion=r?.id?:c?.regionId
+     if(economyRegion!=null){
+      val resource=GlobalRegionalEconomy.profile(game.seed,economyRegion);val level=game.regionalDevelopment[economyRegion]?:0
+      val contested=game.wars.any{it.target==economyRegion}
+      Text("架空资源：${resource.kind} · 潜力${resource.potential}/5 · 开发$level/5")
+      Text("预计年度净收益：${GlobalRegionalEconomy.net(resource,level,contested)}"+if(contested)"（战区减产）"else"",style=MaterialTheme.typography.bodySmall)
+      if(id==game.home&&GlobalLifeEngine.canGovern(game)&&level<5){
+       val price=GlobalRegionalEconomy.cost(game,economyRegion)
+       val reason=GlobalRegionalEconomy.problem(atlas,game,economyRegion)
+       OutlinedButton(onClick={change{GlobalRegionalEconomy.invest(atlas,game,economyRegion)}},enabled=!saving&&reason==null){Text("开发地方资源 · $price")}
+       if(reason!=null)Text(reason,style=MaterialTheme.typography.bodySmall)
+      }
+     }
+     if(s.kind=="country")Text("已开发区域：${game.regionalDevelopment.keys.count{regionOwner[it]==id}}",style=MaterialTheme.typography.bodySmall)
      if(c!=null&&id==game.home){val actor=game.actor;val social=game.social;OutlinedButton(onClick={change{GlobalSocialEngine.visit(atlas,game,c.id)};picked=null;showLife=true},enabled=!saving&&actor!=null&&actor.alive&&!actor.retired&&actor.yearlyActions<3&&actor.wealth>=3&&social.encounter==null&&(social.visitedYear!=game.year||social.visitedPerson!=actor.id)&&game.civic?.lastVisitYear!=game.year){Text("微服出游 · 3私产")}}
      if(c!=null&&id==game.home&&game.civic!=null){val actor=game.actor;OutlinedButton(onClick={change{GlobalCivicEngine.visit(atlas,game,c.id)}},enabled=!saving&&actor!=null&&actor.alive&&!actor.retired&&actor.yearlyActions<3&&actor.wealth>=3&&game.civic?.lastVisitYear!=game.year){Text("地方巡游 · 3私产")}}
      if(!GlobalLifeEngine.canGovern(game)){Text("当前人物没有国家统治权。可查看国情，在人物面板经营个人生涯。",style=MaterialTheme.typography.bodySmall)}else if(id==game.home){

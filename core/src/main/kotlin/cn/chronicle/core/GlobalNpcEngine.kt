@@ -23,7 +23,7 @@ object GlobalNpcEngine {
  }
  fun recordConflict(c:GlobalCampaign,a:String,b:String)=if(c.autonomousWorld)write(c,a,b,0)else c
  private fun busy(c:GlobalCampaign,a:String,b:String)=c.wars.any{pair(it.attacker,it.defender)==pair(a,b)}||c.seaConflict?.let{pair(it.attacker,it.defender)==pair(a,b)}==true
- fun advance(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
+ fun advance(atlas:GlobalAtlas,c:GlobalCampaign,blockedTradePairs:Set<Pair<String,String>> = emptySet()):GlobalCampaign{
   if(!c.autonomousWorld)return c
   val owners=GlobalCampaignEngine.owners(atlas,c);val index=GlobalBorderIndex(atlas)
   val owned=owners.entries.groupBy({it.value},{it.key})
@@ -55,7 +55,7 @@ object GlobalNpcEngine {
   val start=if(sortedPairs.isEmpty())0 else Math.floorMod(c.year,sortedPairs.size)
   for(key in (sortedPairs.drop(start)+sortedPairs.take(start)).take(24)){
    val (a,b)=key
-   if(busy(c,a,b))continue
+   if(key in blockedTradePairs||busy(c,a,b))continue
    val an=states.getValue(a);val bn=states.getValue(b)
    if(an.stability<45||bn.stability<45)continue
    val old=relation(x,a,b)
