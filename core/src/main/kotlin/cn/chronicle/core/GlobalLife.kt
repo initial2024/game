@@ -35,6 +35,16 @@ object GlobalLifeEngine {
  }
  fun promotion(c:GlobalCampaign):String? {val p=c.actor?:return null;if(!p.alive||p.retired||p.yearlyActions>=3)return null;return when(p.role){"平民"->if(p.ability>=55&&p.reputation>=18)"官员"else if(p.wealth>=100)"商人"else null;"商人"->if(p.ability>=65&&p.reputation>=30)"官员"else null;"皇族"->if(p.ability>=60&&p.reputation>=20)"将领"else null;"官员"->if(p.ability>=80&&p.reputation>=45)"将领"else null;else->null}}
  fun promote(c:GlobalCampaign):GlobalCampaign {val p=c.actor?:error("尚未建立人物");val role=promotion(c)?:error("升迁条件未达成");return c.copy(actor=p.copy(role=role,yearlyActions=p.yearlyActions+1,career=p.career+"${c.year}年：${p.role} → $role"))}
+ fun power(c:GlobalCampaign,kind:String):GlobalCampaign{
+  val p=c.actor?:error("没有人物")
+  require(p.alive&&!p.retired&&GlobalCampaignEngine.perk(c,kind)){"需要在职人物及启用的爽文特权"}
+  val next=when(kind){
+   "PERSON_BOOST"->p.copy(ability=100,reputation=100,health=100)
+   "PERSON_WEALTH"->p.copy(wealth=1000000L)
+   else->error("未知人物特权")
+  }
+  return c.copy(actor=next,notes=(c.notes+"【爽文】人物属性或私产已强化，国家国库不变。").takeLast(32))
+ }
  fun retire(c:GlobalCampaign):GlobalCampaign=close(c,"主动退隐",false)
  private fun close(c:GlobalCampaign,reason:String,death:Boolean):GlobalCampaign{
   val p=c.actor?:error("没有人物")
@@ -58,7 +68,7 @@ object GlobalLifeEngine {
    add("仅为虚构游戏人物评价；国家变化不全部归因于个人。")
   }
   val record=GlobalLifeRecord(p.id,p.name,p.role,p.startYear,c.year,p.age,reason,title,facts,c.powerFantasy)
-  return c.copy(actor=p.copy(alive=!death,retired=!death,health=if(death)0 else p.health),lifeRecords=c.lifeRecords+record)
+  return GlobalSocialEngine.clearEncounter(c.copy(actor=p.copy(alive=!death,retired=!death,health=if(death)0 else p.health),lifeRecords=c.lifeRecords+record))
  }
  fun advance(c:GlobalCampaign):GlobalCampaign{
   val p=c.actor?:return c

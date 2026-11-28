@@ -206,6 +206,9 @@ import kotlinx.coroutines.*
      GlobalLifeEngine.actions.filter{kind->when(kind){"经商"->p.role in listOf("商人","平民");"军学"->p.role in listOf("君主","皇族","将领");"政务"->p.role in listOf("官员","君主","皇族");else->true}}.forEach{kind->OutlinedButton(onClick={change{GlobalLifeEngine.action(game,kind)}},enabled=!saving&&p.yearlyActions<3&&when(kind){"学习"->p.wealth>=5;"行善"->p.wealth>=4;else->true},modifier=Modifier.fillMaxWidth()){Text(kind)}}
      GlobalLifeEngine.promotion(game)?.let{role->OutlinedButton(onClick={change{GlobalLifeEngine.promote(game)}},enabled=!saving){Text("申请转任：$role")}}
      if(p.career.isNotEmpty())Text(p.career.joinToString("；"),style=MaterialTheme.typography.bodySmall)
+     game.social.encounter?.let{e->HorizontalDivider();Text("出游相遇：${e.kind}");Text("参与交流或帮助，支出4私产；不形成司法证据。");OutlinedButton(onClick={change{GlobalSocialEngine.respond(atlas,game,true)}},enabled=!saving&&p.wealth>=4){Text("参与／帮助")};TextButton(onClick={change{GlobalSocialEngine.respond(atlas,game,false)}},enabled=!saving){Text("告别")}}
+     GlobalSocialFields(game,saving,{name,profession->change{GlobalSocialEngine.meet(game,name,profession)}},{id->change{GlobalSocialEngine.converse(game,id)}})
+     if(game.powerFantasy){if(GlobalCampaignEngine.perk(game,"PERSON_BOOST"))TextButton(onClick={change{GlobalLifeEngine.power(game,"PERSON_BOOST")}},enabled=!saving){Text("人物属性满值（爽文）")};if(GlobalCampaignEngine.perk(game,"PERSON_WEALTH"))TextButton(onClick={change{GlobalLifeEngine.power(game,"PERSON_WEALTH")}},enabled=!saving){Text("个人财富补满（爽文）")}}
      GlobalFamilyFields(game,saving,{change{GlobalFamilyEngine.marry(game,it)}},{change{GlobalFamilyEngine.addChild(game,it)}},{change{GlobalFamilyEngine.educate(game,it)}})
      var confirmRetire by remember(p.id){mutableStateOf(false)}
      if(!confirmRetire)TextButton(onClick={confirmRetire=true},enabled=!saving){Text("结束此人生涯")}else{Text("退隐后归档，世界继续；本人物不能恢复为在职状态。");Button(onClick={change{GlobalLifeEngine.retire(game)};confirmRetire=false},enabled=!saving){Text("确认退隐")};TextButton(onClick={confirmRetire=false}){Text("取消")}}
@@ -286,6 +289,7 @@ import kotlinx.coroutines.*
      TextButton(onClick={picked=null;chatCountry=id},enabled=!saving){Text("与该国虚构角色交谈")}
      if(c!=null&&GlobalLifeEngine.canGovern(game))TextButton(onClick={if(id==game.home)portA=c.id else portB=c.id;picked=null;showSea=true},enabled=!saving){Text(if(id==game.home)"设为架空本国港口"else"设为架空外国港口")}
      Text("模拟人口${n.population} · 国库${n.treasury} · 税率${n.tax}% · 稳定${n.stability} · 繁荣${n.prosperity}")
+     if(c!=null&&id==game.home){val actor=game.actor;val social=game.social;OutlinedButton(onClick={change{GlobalSocialEngine.visit(atlas,game,c.id)};picked=null;showLife=true},enabled=!saving&&actor!=null&&actor.alive&&!actor.retired&&actor.yearlyActions<3&&actor.wealth>=3&&social.encounter==null&&(social.visitedYear!=game.year||social.visitedPerson!=actor.id)&&game.civic?.lastVisitYear!=game.year){Text("微服出游 · 3私产")}}
      if(c!=null&&id==game.home&&game.civic!=null){val actor=game.actor;OutlinedButton(onClick={change{GlobalCivicEngine.visit(atlas,game,c.id)}},enabled=!saving&&actor!=null&&actor.alive&&!actor.retired&&actor.yearlyActions<3&&actor.wealth>=3&&game.civic.lastVisitYear!=game.year){Text("地方巡游 · 3私产")}}
      if(!GlobalLifeEngine.canGovern(game)){Text("当前人物没有国家统治权。可查看国情，在人物面板经营个人生涯。",style=MaterialTheme.typography.bodySmall)}else if(id==game.home){
       if(c==null){
@@ -349,4 +353,17 @@ import kotlinx.coroutines.*
   Text("${k.name} · ${age}岁 · 教育${k.education}"+if(k.inherited)" · 已承继"else"")
   if(age in 6..17)TextButton(onClick={educate(k.id)},enabled=!saving&&p.yearlyActions<3&&p.wealth>=5&&k.education<100){Text("培养子嗣 · 5私产")}
  }
+}
+
+@Composable private fun GlobalSocialFields(c:GlobalCampaign,saving:Boolean,meet:(String,String)->Unit,converse:(Int)->Unit){
+ val p=c.actor?:return
+ var name by remember(p.id){mutableStateOf("")}
+ var profession by remember(p.id){mutableStateOf("学者")}
+ val contacts=c.social.contacts.filter{it.person==p.id}
+ HorizontalDivider();Text("人物交游",style=MaterialTheme.typography.titleSmall)
+ Text("关系属于当前人物；不会自动转交后代。三年未交流后逐年减弱。")
+ OutlinedTextField(name,{name=it.take(32)},label={Text("新友姓名")},singleLine=true,modifier=Modifier.fillMaxWidth())
+ Row(Modifier.horizontalScroll(rememberScrollState())){GlobalSocialEngine.professions.forEach{k->FilterChip(profession==k,{profession=k},label={Text(k)})}}
+ OutlinedButton(onClick={meet(name.trim(),profession)},enabled=!saving&&p.wealth>=2&&p.yearlyActions<3&&GlobalLifeEngine.nameValid(name.trim())&&contacts.size<20&&contacts.none{it.name==name.trim()}){Text("结识 · 2私产")}
+ contacts.forEach{k->Text("${k.name} · ${k.profession} · 关系${k.affinity}");TextButton(onClick={converse(k.id)},enabled=!saving&&p.wealth>=2&&p.yearlyActions<3&&k.lastYear<c.year&&k.affinity<100){Text("交流 · 2私产")}}
 }
