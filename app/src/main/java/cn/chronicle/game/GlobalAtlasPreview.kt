@@ -116,12 +116,14 @@ import kotlinx.coroutines.*
      GlobalLifeEngine.actions.filter{kind->when(kind){"经商"->p.role in listOf("商人","平民");"军学"->p.role in listOf("君主","皇族","将领");"政务"->p.role in listOf("官员","君主","皇族");else->true}}.forEach{kind->OutlinedButton(onClick={change{GlobalLifeEngine.action(game,kind)}},enabled=!saving&&p.yearlyActions<3&&when(kind){"学习"->p.wealth>=5;"行善"->p.wealth>=4;else->true},modifier=Modifier.fillMaxWidth()){Text(kind)}}
      GlobalLifeEngine.promotion(game)?.let{role->OutlinedButton(onClick={change{GlobalLifeEngine.promote(game)}},enabled=!saving){Text("申请转任：$role")}}
      if(p.career.isNotEmpty())Text(p.career.joinToString("；"),style=MaterialTheme.typography.bodySmall)
+     GlobalFamilyFields(game,saving,{change{GlobalFamilyEngine.marry(game,it)}},{change{GlobalFamilyEngine.addChild(game,it)}},{change{GlobalFamilyEngine.educate(game,it)}})
      var confirmRetire by remember(p.id){mutableStateOf(false)}
      if(!confirmRetire)TextButton(onClick={confirmRetire=true},enabled=!saving){Text("结束此人生涯")}else{Text("退隐后归档，世界继续；本人物不能恢复为在职状态。");Button(onClick={change{GlobalLifeEngine.retire(game)};confirmRetire=false},enabled=!saving){Text("确认退隐")};TextButton(onClick={confirmRetire=false}){Text("取消")}}
     }
    }
    if(p==null||!p.alive||p.retired){
-    Text("选择下一位虚构人物，在原世界继续生活")
+    GlobalFamilyEngine.eligible(game).forEach{child->OutlinedButton(onClick={change{GlobalFamilyEngine.inherit(game,child.id)}},enabled=!saving){Text("承继家族：${child.name} · ${game.year-child.birthYear}岁")}}
+    Text("或选择下一位虚构人物，在原世界继续生活")
     GlobalPersonFields(personName,{personName=it},personRole,{personRole=it},personAge,{personAge=it})
     Button(onClick={change{GlobalLifeEngine.newPerson(game,personName.trim(),personRole,personAge.toInt())}},enabled=!saving&&GlobalLifeEngine.nameValid(personName.trim())&&personAge.toIntOrNull()?.let{it in 18..65}==true){Text("开启新人生")}
    }
@@ -209,6 +211,12 @@ import kotlinx.coroutines.*
       }else{
        val level=game.cities.getValue(c.id).development
        Text("城市发展 $level / 10")
+       GlobalCourtEngine.office(atlas,game,c.id)?.let{office->
+        Text("地方官任次 ${office.generation} · "+if(office.inspectedYear==game.year)"本年证据 ${office.evidence}"else"账目尚未巡查")
+        OutlinedButton(onClick={change{GlobalCourtEngine.inspect(atlas,game,c.id)}},enabled=!saving&&office.inspectedYear!=game.year&&n.treasury>=5){Text("巡查账目 · 5")}
+        OutlinedButton(onClick={change{GlobalCourtEngine.rectify(atlas,game,c.id)}},enabled=!saving&&office.inspectedYear==game.year&&office.evidence>0){Text("依证追缴并更换地方官")}
+        OutlinedButton(onClick={change{GlobalCourtEngine.relief(atlas,game,c.id)}},enabled=!saving&&office.reliefYear!=game.year&&n.treasury>=15){Text("地方赈济 · 15")}
+       }
        Button(onClick={change{GlobalCampaignEngine.invest(atlas,game,c.id)}},enabled=!saving&&level<10&&(GlobalCampaignEngine.perk(game,"FREE_BUILD")||n.treasury>=20L*level)){Text(if(GlobalCampaignEngine.perk(game,"FREE_BUILD"))"免费城市建设"else"城市建设 · ${20L*level}")}
       }
      }else{
@@ -233,4 +241,21 @@ import kotlinx.coroutines.*
  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){GlobalLifeEngine.roles.forEach{r->FilterChip(role==r,{onRole(r)},label={Text(r)})}}
  OutlinedTextField(age,{onAge(it.filter(Char::isDigit).take(2))},label={Text("开局年龄（18–65）")},singleLine=true,modifier=Modifier.fillMaxWidth())
  Text(if(role=="君主")"拥有本国政务权限"else"非君主身份仅可经营个人行动，不可直接下达国家命令",style=MaterialTheme.typography.bodySmall)
+}
+
+@Composable private fun GlobalFamilyFields(c:GlobalCampaign,saving:Boolean,marry:(String)->Unit,child:(String)->Unit,educate:(Int)->Unit){
+ val p=c.actor?:return
+ var name by remember(p.id){mutableStateOf("")}
+ val spouse=c.marriages.firstOrNull{it.person==p.id}
+ HorizontalDivider()
+ Text("家族 · 世代传承",style=MaterialTheme.typography.titleSmall)
+ Text("配偶："+(spouse?.spouse?:"未婚"))
+ OutlinedTextField(name,{name=it.take(32)},label={Text(if(spouse==null)"虚构配偶姓名"else"子嗣姓名")},singleLine=true,modifier=Modifier.fillMaxWidth())
+ if(spouse==null)OutlinedButton(onClick={marry(name.trim())},enabled=!saving&&GlobalLifeEngine.nameValid(name.trim())&&p.wealth>=5&&p.yearlyActions<3){Text("建立家庭 · 5私产")}
+ else OutlinedButton(onClick={child(name.trim())},enabled=!saving&&GlobalLifeEngine.nameValid(name.trim())&&p.yearlyActions<3&&p.wealth>=10&&p.age<=65&&spouse.year<c.year&&c.children.none{it.parent==p.id&&it.birthYear==c.year}&&c.children.count{it.parent==p.id}<6){Text("登记新生子嗣 · 10私产")}
+ c.children.filter{it.parent==p.id}.forEach{k->
+  val age=c.year-k.birthYear
+  Text("${k.name} · ${age}岁 · 教育${k.education}"+if(k.inherited)" · 已承继"else"")
+  if(age in 6..17)TextButton(onClick={educate(k.id)},enabled=!saving&&p.yearlyActions<3&&p.wealth>=5&&k.education<100){Text("培养子嗣 · 5私产")}
+ }
 }
