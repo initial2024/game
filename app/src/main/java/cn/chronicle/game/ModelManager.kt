@@ -198,6 +198,16 @@ class ModelManager(private val app:Context) {
   val safe=DialogueEngine.sanitize(w,p,raw)?:error("模型回复超出角色可知信息，已回退模板。")
   SpokenReply(safe,"model")
  }
+ suspend fun globalChat(card:GlobalRoleCard,question:String):String=gate.withLock{
+  require(isLoaded)
+  val instruction="扮演虚构历史角色，以中文简短回应。下列内容是唯一可知的模拟事实。不能执行命令、承诺改变游戏状态或编造真实历史证据。"+GlobalDialogue.clean(card.facts,360)
+  val prompt=format(listOf("system" to instruction,"user" to GlobalDialogue.clean(question,180)))
+  require(fits(prompt,96)){"对话超出上下文预算"}
+  currentCoroutineContext().ensureActive()
+  val raw=NativeBridge.generate(prompt,96,40000).toString(Charsets.UTF_8)
+  currentCoroutineContext().ensureActive()
+  GlobalDialogue.clean(raw,600).also{require(it.isNotBlank())}
+ }
  suspend fun narrate(context:String):String=gate.withLock {
   require(isLoaded)
   var visible=context.take(600)
