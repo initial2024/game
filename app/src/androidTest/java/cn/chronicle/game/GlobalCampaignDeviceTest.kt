@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.chronicle.core.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -39,10 +41,11 @@ class GlobalCampaignDeviceTest {
    assertEquals(c,normal.open()!!.campaign)
    assertEquals(fantasy,power.open()!!.campaign)
    assertTrue(runCatching{normal.save(atlas,hash,fantasy)}.isFailure)
-   compose.setContent {MaterialTheme{GlobalAtlasPreview(atlas,hash,c,false,{next->normal.save(atlas,hash,next)},{error("No model installed")},{_,_->error("No model installed")},{})}}
+   compose.setContent {MaterialTheme{GlobalAtlasPreview(atlas,hash,c,false,{next->withContext(Dispatchers.IO){normal.save(atlas,hash,next)}},{error("No model installed")},{_,_->error("No model installed")},{})}}
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
-   compose.onNodeWithText("推进一年").performClick()
-   compose.waitUntil(10000){normal.open()!!.campaign!!.year==1001}
+   compose.onNodeWithText("推进一年").assertIsEnabled().performClick()
+   compose.waitUntil(20000){compose.onAllNodesWithText("1001年",substring=true).fetchSemanticsNodes().isNotEmpty()}
+   assertEquals("UI committed year must match durable save",1001,normal.open()!!.campaign!!.year)
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
    compose.onNodeWithText("本国政务").performClick()
    compose.onNodeWithText("减税").assertExists()

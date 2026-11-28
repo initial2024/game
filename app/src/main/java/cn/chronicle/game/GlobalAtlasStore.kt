@@ -12,17 +12,19 @@ internal data class SavedGlobalAtlas(val atlas:GlobalAtlas,val hash:String,val c
 internal class GlobalAtlasStore(private val context:Context,slot:Int,private val powerFantasy:Boolean=false) {
  private val root=File(context.filesDir,"global-atlas-$slot")
  private val pointer=AtomicFile(File(root,"active"))
+ // AtomicFile protects replacement, not concurrent readers/writers across store instances.
+ private companion object { val ioLock=Any() }
  private fun read(input:InputStream,limit:Int):ByteArray=input.use{val out=ByteArrayOutputStream();val buf=ByteArray(8192);while(true){val n=it.read(buf);if(n<0)break;require(out.size()+n<=limit){"文件过大"};out.write(buf,0,n)};out.toByteArray()}
  private fun digest(b:ByteArray)=MessageDigest.getInstance("SHA-256").digest(b).joinToString(""){"%02x".format(it)}
  private fun path(hash:String,suffix:String):File {require(hash.matches(Regex("[0-9a-f]{64}")));return File(root,hash+suffix)}
- private fun write(file:AtomicFile,b:ByteArray){root.mkdirs();val out=file.startWrite();try{out.write(b);file.finishWrite(out)}catch(e:Exception){file.failWrite(out);throw e}}
- fun import(input:InputStream):SavedGlobalAtlas {
+ private fun write(file:AtomicFile,b:ByteArray){root.mkdirs();val out=file.startWrite();try{out.write(b);file.finishWrite(out)}catch(e:Exception){file.failWrite(out);throw e};require(read(file.openRead(),b.size).contentEquals(b)){"存档写入后校验失败"}}
+ fun import(input:InputStream):SavedGlobalAtlas = synchronized(ioLock) {
   val bytes=read(input,16*1024*1024);val atlas=GlobalAtlasImport.parse(bytes);val hash=digest(bytes)
   val campaign=readCampaign(atlas,hash)
   write(AtomicFile(path(hash,".map")),bytes);write(pointer,hash.toByteArray())
   return SavedGlobalAtlas(atlas,hash,campaign,powerFantasy)
  }
- fun open():SavedGlobalAtlas? {
+ fun open():SavedGlobalAtlas? = synchronized(ioLock) {
   val h=try{read(pointer.openRead(),64).toString(Charsets.UTF_8)}catch(e:java.io.FileNotFoundException){
    val asset=try{context.assets.open("personal_world.map")}catch(e:java.io.FileNotFoundException){return null}
    return import(asset)
@@ -38,5 +40,5 @@ internal class GlobalAtlasStore(private val context:Context,slot:Int,private val
   val bytes=try{read(f.openRead(),16*1024*1024)}catch(e:java.io.FileNotFoundException){return null}
   return SaveJson.decodeFromString(GlobalCampaign.serializer(),bytes.toString(Charsets.UTF_8)).also{GlobalCampaignEngine.verify(atlas,it,hash);require(it.powerFantasy==powerFantasy){"存档模式不匹配"}}
  }
- fun save(atlas:GlobalAtlas,hash:String,c:GlobalCampaign){require(c.powerFantasy==powerFantasy){"不得覆盖其他模式存档"};GlobalCampaignEngine.verify(atlas,c,hash);write(AtomicFile(path(hash,campaignSuffix)),SaveJson.encodeToString(GlobalCampaign.serializer(),c).toByteArray())}
+ fun save(atlas:GlobalAtlas,hash:String,c:GlobalCampaign)=synchronized(ioLock){require(c.powerFantasy==powerFantasy){"不得覆盖其他模式存档"};GlobalCampaignEngine.verify(atlas,c,hash);write(AtomicFile(path(hash,campaignSuffix)),SaveJson.encodeToString(GlobalCampaign.serializer(),c).toByteArray())}
 }
