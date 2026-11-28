@@ -8,7 +8,7 @@ import kotlin.random.Random
 @Serializable data class GlobalCityState(val development:Int=1)
 @Serializable data class GlobalCampaign(val mapHash:String,val home:String,val era:String,val year:Int,val seed:Long,
  val countries:Map<String,GlobalCountryState>,val cities:Map<String,GlobalCityState>,
- val diplomacy:Map<String,Int> = emptyMap(),val notes:List<String> = emptyList(),val powerFantasy:Boolean=false,val regionOwners:Map<String,String> = emptyMap(),val disabledPerks:Set<String> = setOf("LONG_LIFE"),val actor:GlobalPerson?=null,val lifeRecords:List<GlobalLifeRecord> = emptyList(),val warOwners:Map<String,String> = emptyMap(),val wars:List<GlobalWar> = emptyList(),val warHistory:List<GlobalWarRecord> = emptyList(),val seaRoutes:List<GlobalSeaRoute> = emptyList(),val seaConflict:GlobalSeaConflict?=null,val seaAccess:GlobalSeaAccess?=null,val marriages:List<GlobalMarriage> = emptyList(),val children:List<GlobalChild> = emptyList(),val localOffices:Map<String,GlobalLocalOffice> = emptyMap(),val units:List<GlobalUnit> = emptyList(),val nextUnitId:Int=1,val civic:GlobalCivicState?=null,val social:GlobalSocialState=GlobalSocialState(),val autonomousFamilies:Set<Int> = emptySet(),val nominatedHeirs:Map<Int,Int> = emptyMap(),val tradePartners:Set<String> = emptySet(),val month:Int=0,val marches:List<GlobalMarch> = emptyList(),val truces:List<GlobalTruce> = emptyList(),val autonomousWorld:Boolean=false,val foreignRelations:List<GlobalForeignRelation> = emptyList(),val regionalDevelopment:Map<String,Int> = emptyMap())
+ val diplomacy:Map<String,Int> = emptyMap(),val notes:List<String> = emptyList(),val powerFantasy:Boolean=false,val regionOwners:Map<String,String> = emptyMap(),val disabledPerks:Set<String> = setOf("LONG_LIFE"),val actor:GlobalPerson?=null,val lifeRecords:List<GlobalLifeRecord> = emptyList(),val warOwners:Map<String,String> = emptyMap(),val wars:List<GlobalWar> = emptyList(),val warHistory:List<GlobalWarRecord> = emptyList(),val seaRoutes:List<GlobalSeaRoute> = emptyList(),val seaConflict:GlobalSeaConflict?=null,val seaAccess:GlobalSeaAccess?=null,val marriages:List<GlobalMarriage> = emptyList(),val children:List<GlobalChild> = emptyList(),val localOffices:Map<String,GlobalLocalOffice> = emptyMap(),val units:List<GlobalUnit> = emptyList(),val nextUnitId:Int=1,val civic:GlobalCivicState?=null,val social:GlobalSocialState=GlobalSocialState(),val autonomousFamilies:Set<Int> = emptySet(),val nominatedHeirs:Map<Int,Int> = emptyMap(),val tradePartners:Set<String> = emptySet(),val month:Int=0,val marches:List<GlobalMarch> = emptyList(),val truces:List<GlobalTruce> = emptyList(),val autonomousWorld:Boolean=false,val foreignRelations:List<GlobalForeignRelation> = emptyList(),val regionalDevelopment:Map<String,Int> = emptyMap(),val continuousWars:Boolean=false,val territoryHistory:List<GlobalTerritoryFrame> = emptyList(),val annualConflicts:List<GlobalConflictPair> = emptyList(),val annualContested:Set<String> = emptySet())
 object GlobalCampaignEngine {
  val perks=linkedMapOf("TREASURY" to "国库补满","PROSPERITY" to "稳定繁荣强化","POPULATION" to "人口翻倍","FREE_BUILD" to "免费建设","FREE_ENVOY" to "免费使臣","MAX_CITIES" to "城市满级","MAX_RELATION" to "外交满值","ANNEX" to "领地接管","LONG_LIFE" to "长生不老","PERSON_BOOST" to "人物属性强化","PERSON_WEALTH" to "个人财富补满")
  fun perk(c:GlobalCampaign,id:String)=c.powerFantasy&&id in perks&&id !in c.disabledPerks
@@ -41,6 +41,8 @@ object GlobalCampaignEngine {
   GlobalPeaceEngine.verify(c)
   GlobalNpcEngine.verify(c)
   GlobalRegionalEconomy.verify(atlas,c)
+  GlobalTerritoryHistory.verify(atlas,c)
+  GlobalConflictYear.verify(atlas,c)
   GlobalSeaEngine.verify(atlas,c)
   GlobalDevelopmentEngine.verify(c)
   GlobalUnitEngine.verify(atlas,c)
@@ -105,15 +107,18 @@ object GlobalCampaignEngine {
   require(perk(c,"ANNEX")){"此爽文特权未开启"}
   val region=atlas.regions.firstOrNull{it.id==id}?:error("领地不存在")
   require(owners(atlas,c)[id]!=c.home){"已经属于本国"}
-  return note(c.copy(regionOwners=c.regionOwners+(id to c.home)),"【爽文】${region.sourceName.ifBlank{id}}领土归属已变更；城市随行政区归属。")
+  return GlobalTerritoryHistory.record(c,note(c.copy(regionOwners=c.regionOwners+(id to c.home)),"【爽文】${region.sourceName.ifBlank{id}}领土归属已变更；城市随行政区归属。"))
  }
  fun advanceMonth(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign {
   require(c.year<9999){"达到模拟年份上限"}
-  return if(c.month==11)advance(atlas,c) else GlobalMarchEngine.step(atlas,c).copy(month=c.month+1)
+  val next=GlobalWarEngine.advanceMonthly(atlas,GlobalMarchEngine.step(atlas,c).copy(month=(c.month+1).coerceAtMost(11)))
+  return if(c.month==11)advanceYear(atlas,next) else next
  }
  fun advance(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign {
   require(c.year<9999){"达到模拟年份上限"}
-  return advanceYear(atlas,GlobalMarchEngine.finishYear(atlas,c))
+  var x=c
+  repeat(12-c.month){x=advanceMonth(atlas,x)}
+  return x
  }
  private fun advanceYear(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign {
   require(c.year<9999){"达到模拟年份上限"}
@@ -142,8 +147,8 @@ object GlobalCampaignEngine {
   }
   val updated=note(c.copy(year=c.year+1,month=0,countries=states,cities=cities),"第${c.year+1}年：${next.size}国财政、人口与稳定结算；自主城市建设${built}项；本国国库${states.getValue(c.home).treasury}。")
   val peaceful=GlobalPeaceEngine.expire(updated)
-  val funded=GlobalTradeEngine.settle(peaceful)
-  val blockedSeaTrade=updated.wars.map{GlobalNpcEngine.pair(it.attacker,it.defender)}.toSet()
+  val blockedSeaTrade=GlobalConflictYear.pairs(updated)
+  val funded=GlobalTradeEngine.settle(peaceful,blockedSeaTrade).copy(annualConflicts=emptyList(),annualContested=emptySet())
   val land=GlobalWarEngine.advance(atlas,funded)
   val sea=GlobalSeaEngine.advance(atlas,land,blockedSeaTrade)
   val court=GlobalCourtEngine.advance(atlas,sea)

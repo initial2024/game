@@ -6,15 +6,15 @@ import kotlinx.serialization.Serializable
 object GlobalMarchEngine {
  private fun note(c:GlobalCampaign,s:String)=c.copy(notes=(c.notes+s).takeLast(32))
  fun locked(c:GlobalCampaign,id:Int)=c.marches.any{it.unitId==id}||c.wars.any{id in it.participantIds}
- fun route(atlas:GlobalAtlas,c:GlobalCampaign,id:Int,destination:String,index:GlobalBorderIndex=GlobalBorderIndex(atlas)):List<String>{
+ fun route(atlas:GlobalAtlas,c:GlobalCampaign,id:Int,destination:String,index:GlobalBorderIndex=GlobalBorderIndex(atlas),owner:String=c.home):List<String>{
   val unit=c.units.firstOrNull{it.id==id}?:return emptyList()
   val owners=GlobalCampaignEngine.owners(atlas,c)
-  if(unit.owner!=c.home||owners[unit.region]!=c.home||owners[destination]!=c.home||unit.region==destination)return emptyList()
+  if(unit.owner!=owner||owners[unit.region]!=owner||owners[destination]!=owner||unit.region==destination)return emptyList()
   val previous=mutableMapOf<String,String?>(unit.region to null)
   val queue=ArrayDeque<String>();queue.add(unit.region)
   while(queue.isNotEmpty()){
    val here=queue.removeFirst();if(here==destination)break
-   for(next in index.neighbors(here).sorted())if(owners[next]==c.home&&next !in previous){previous[next]=here;queue.add(next)}
+   for(next in index.neighbors(here).sorted())if(owners[next]==owner&&next !in previous){previous[next]=here;queue.add(next)}
   }
   if(destination !in previous)return emptyList()
   val path=mutableListOf<String>();var here=destination
@@ -24,6 +24,7 @@ object GlobalMarchEngine {
  fun order(atlas:GlobalAtlas,c:GlobalCampaign,id:Int,destination:String):GlobalCampaign{
   GlobalLifeEngine.requireGovern(c)
   require(c.year<9999&&!locked(c,id)){"编制已受命或达到年份上限"}
+  require(c.marches.size<128){"全球行军任务已达上限"}
   val path=route(atlas,c,id,destination);require(path.isNotEmpty()){"没有连续的本国陆地通路"}
   return note(c.copy(marches=c.marches+GlobalMarch(id,path)),"【军政】已安排分段行军，每月通过一个相邻区域，预计${path.size}个月。")
  }
@@ -56,7 +57,7 @@ object GlobalMarchEngine {
  fun verify(atlas:GlobalAtlas,c:GlobalCampaign){
   require(c.month in 0..11)
   val regions=atlas.regions.map{it.id}.toSet()
-  require(c.marches.size<=20&&c.marches.map{it.unitId}.distinct().size==c.marches.size)
-  require(c.marches.all{m->c.units.any{it.id==m.unitId&&it.owner==c.home}&&c.wars.none{m.unitId in it.participantIds}&&m.remaining.size in 1..512&&m.remaining.distinct().size==m.remaining.size&&m.remaining.all{it in regions}})
+  require(c.marches.size<=128&&c.marches.map{it.unitId}.distinct().size==c.marches.size)
+  require(c.marches.all{m->c.units.any{it.id==m.unitId}&&c.wars.none{m.unitId in it.participantIds}&&m.remaining.size in 1..512&&m.remaining.distinct().size==m.remaining.size&&m.remaining.all{it in regions}})
  }
 }

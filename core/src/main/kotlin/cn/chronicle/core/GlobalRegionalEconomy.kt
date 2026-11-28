@@ -32,7 +32,7 @@ object GlobalRegionalEconomy {
   return c.copy(countries=c.countries+(c.home to n.copy(treasury=n.treasury-fee)),regionalDevelopment=c.regionalDevelopment+(region to level),notes=(c.notes+"【地方】资源开发至$level级，支出$fee。").takeLast(32))
  }
  fun income(c:GlobalCampaign,owners:Map<String,String>):Map<String,Long>{
-  val contested=c.wars.map{it.target}.toSet()
+  val contested=c.wars.map{it.target}.toSet()+c.annualContested
   val totals=mutableMapOf<String,Long>()
   for((region,level) in c.regionalDevelopment){
    val owner=owners[region]?:continue

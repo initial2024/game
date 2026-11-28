@@ -3,7 +3,7 @@ package cn.chronicle.core
 import kotlinx.serialization.Serializable
 import kotlin.random.Random
 
-@Serializable data class GlobalWar(val attacker:String,val defender:String,val target:String,val startedYear:Int,val seaRoute:GlobalSeaRoute?=null,val unitId:Int?=null,val additionalUnitIds:List<Int> = emptyList()) {
+@Serializable data class GlobalWar(val attacker:String,val defender:String,val target:String,val startedYear:Int,val seaRoute:GlobalSeaRoute?=null,val unitId:Int?=null,val additionalUnitIds:List<Int> = emptyList(),val monthsRemaining:Int?=null) {
  val participantIds:List<Int> get()=listOfNotNull(unitId)+additionalUnitIds
 }
 @Serializable data class GlobalWarRecord(val attacker:String,val defender:String,val target:String,val year:Int,val result:String)
@@ -95,8 +95,9 @@ object GlobalWarEngine{
   val defender=GlobalCampaignEngine.owners(atlas,c).getValue(target);val n=c.countries.getValue(attacker)
   val diplomacy=when{attacker==c.home->c.diplomacy+(defender to 0);defender==c.home->c.diplomacy+(attacker to 0);else->c.diplomacy}
   val route=if(borders.reaches(GlobalCampaignEngine.owners(atlas,c),attacker,target))null else landingRoute(atlas,c,attacker,target)
-  val mobilized=c.copy(seaAccess=if(route!=null)null else c.seaAccess,wars=c.wars+GlobalWar(attacker,defender,target,c.year,route,ids.firstOrNull(),ids.drop(1)),countries=c.countries+(attacker to n.copy(treasury=n.treasury-fee)),diplomacy=diplomacy)
-  return note(GlobalNpcEngine.recordConflict(mobilized,attacker,defender),"【战事】${n.name}已支付动员费$fee，下一年结算领地争夺。")
+  val remaining=if(c.continuousWars&&route==null)3 else null
+  val mobilized=c.copy(seaAccess=if(route!=null)null else c.seaAccess,wars=c.wars+GlobalWar(attacker,defender,target,c.year,route,ids.firstOrNull(),ids.drop(1),remaining),countries=c.countries+(attacker to n.copy(treasury=n.treasury-fee)),diplomacy=diplomacy)
+  return note(GlobalNpcEngine.recordConflict(GlobalConflictYear.remember(mobilized),attacker,defender),"【战事】${n.name}已支付动员费$fee，"+if(remaining!=null)"预计3个月结算领地争夺。"else"年末结算领地争夺。")
  }
  fun declare(atlas:GlobalAtlas,c:GlobalCampaign,target:String,unitId:Int?=null):GlobalCampaign{
   return declareGroup(atlas,c,target,listOfNotNull(unitId))
@@ -104,10 +105,17 @@ object GlobalWarEngine{
  fun declareGroup(atlas:GlobalAtlas,c:GlobalCampaign,target:String,ids:List<Int>):GlobalCampaign{
   GlobalLifeEngine.requireGovern(c);return start(atlas,c,target,GlobalBorderIndex(atlas),c.home,ids)
  }
- fun advance(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
-  val borders=GlobalBorderIndex(atlas)
-  var x=c.copy(wars=emptyList())
-  for(w in c.wars.sortedWith(compareBy<GlobalWar>{it.attacker}.thenBy{it.defender}.thenBy{it.target})){
+ fun advanceMonthly(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
+  if(c.wars.none{it.monthsRemaining!=null})return c
+  val recorded=GlobalConflictYear.remember(c)
+  val due=recorded.wars.filter{it.monthsRemaining==1}
+  val pending=recorded.wars.filter{it.monthsRemaining!=1}.map{w->w.monthsRemaining?.let{w.copy(monthsRemaining=it-1)}?:w}
+  val next=recorded.copy(wars=pending)
+  return if(due.isEmpty())next else GlobalUnitEngine.pruneDisplaced(atlas,resolve(atlas,next,due,GlobalBorderIndex(atlas)))
+ }
+ private fun resolve(atlas:GlobalAtlas,c:GlobalCampaign,due:List<GlobalWar>,borders:GlobalBorderIndex):GlobalCampaign{
+  var x=c
+  for(w in due.sortedWith(compareBy<GlobalWar>{it.attacker}.thenBy{it.defender}.thenBy{it.target})){
    val owners=GlobalCampaignEngine.owners(atlas,x)
    val a=x.countries.getValue(w.attacker);val d=x.countries.getValue(w.defender)
    val participants=w.participantIds
@@ -139,6 +147,12 @@ object GlobalWarEngine{
    if(attacking.isNotEmpty()&&valid)result+="；参战编制战备下降，胜利后进驻目标"
    x=note(x.copy(warHistory=(x.warHistory+GlobalWarRecord(w.attacker,w.defender,w.target,c.year,result)).takeLast(historyLimit)),"【战事】${a.name} / ${d.name}：$result。")
   }
+  return GlobalTerritoryHistory.record(c,x)
+ }
+ fun advance(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
+  val borders=GlobalBorderIndex(atlas)
+  val due=c.wars.filter{it.monthsRemaining==null}
+  var x=resolve(atlas,c.copy(wars=c.wars.filter{it.monthsRemaining!=null}),due,borders)
   // At most two new NPC wars per year. Recheck live ownership and funds before each.
   val owners=GlobalCampaignEngine.owners(atlas,x)
   var started=0
@@ -152,7 +166,7 @@ object GlobalWarEngine{
    val targets=owners.asSequence().filter{it.value==attacker}.flatMap{borders.neighbors(it.key).asSequence()}.distinct().filter{target->
     val defender=owners[target];defender!=null&&defender!=attacker&&strength(n)>strength(x.countries.getValue(defender))+15&&problem(atlas,x,target,borders,attacker)==null
    }.sorted().toList()
-   if(targets.isNotEmpty()){x=start(atlas,x,targets[rng.nextInt(targets.size)],borders,attacker);started++}
+   if(targets.isNotEmpty()){val target=targets[rng.nextInt(targets.size)];val ids=if(x.autonomousWorld)x.units.filter{unitProblem(atlas,x,target,it.id,borders,attacker)==null}.sortedByDescending{it.readiness}.take(2).map{it.id}else emptyList();x=start(atlas,x,target,borders,attacker,if(groupProblem(atlas,x,target,ids,borders,attacker)==null)ids else emptyList());started++}
   }
   return x
  }
@@ -164,7 +178,7 @@ object GlobalWarEngine{
   require(c.wars.flatMap{it.participantIds}.let{it.size==it.distinct().size})
   require(c.wars.groupBy{it.attacker to it.defender}.values.all{group->group.size<=3&&(group.size==1||group.all{it.participantIds.isNotEmpty()&&it.seaRoute==null})})
   require(c.wars.flatMap{listOf(it.attacker,it.defender)}.distinct().all{id->c.wars.filter{it.attacker==id||it.defender==id}.map{it.attacker to it.defender}.distinct().size==1})
-  require(c.wars.all{it.attacker!=it.defender&&it.attacker in c.countries&&it.defender in c.countries&&it.target in ids&&it.startedYear==c.year&&(it.seaRoute==null||it.attacker==c.home&&it.seaRoute in c.seaRoutes&&atlas.cities.any{city->city.id==it.seaRoute.foreignCity&&city.regionId==it.target})})
+  require(c.wars.all{it.attacker!=it.defender&&it.attacker in c.countries&&it.defender in c.countries&&it.target in ids&&(if(it.monthsRemaining==null)it.startedYear==c.year else it.monthsRemaining in 1..3&&it.startedYear in c.year-1..c.year&&it.seaRoute==null)&&(it.seaRoute==null||it.attacker==c.home&&it.seaRoute in c.seaRoutes&&atlas.cities.any{city->city.id==it.seaRoute.foreignCity&&city.regionId==it.target})})
   require(c.wars.all{w->val ids=w.participantIds;ids.size<=5&&ids.distinct().size==ids.size&&(w.additionalUnitIds.isEmpty()||w.unitId!=null)&&(ids.isEmpty()||w.seaRoute==null)&&ids.all{id->c.units.any{it.id==id&&it.owner==w.attacker}}})
   require(c.warHistory.all{it.attacker!=it.defender&&it.attacker in c.countries&&it.defender in c.countries&&it.target in ids&&it.year<=c.year&&it.result.length<=200})
  }

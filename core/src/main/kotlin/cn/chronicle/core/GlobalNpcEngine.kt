@@ -69,8 +69,17 @@ object GlobalNpcEngine {
    trades++;total+=gain*2
   }
   x=x.copy(countries=states,units=units,nextUnitId=nextId)
-  if(recruitment==0&&diplomacy==0&&trades==0)return x
-  return x.copy(notes=(x.notes+"【世界】NPC新建编制$recruitment，外交变化$diplomacy，跨境贸易$trades项，合计收益$total。").takeLast(32))
+  var redeployed=0
+  if(c.year<9999)for(unit in units.sortedBy{it.id}){
+   if(redeployed>=4||x.marches.size>=128)break
+   if(unit.owner==c.home||unit.readiness<30||GlobalMarchEngine.locked(x,unit.id)||owners[unit.region]!=unit.owner)continue
+   val edges=frontier[unit.owner].orEmpty()
+   if(unit.region in edges||edges.isEmpty())continue
+   val target=edges.sorted().take(8).mapNotNull{dest->GlobalMarchEngine.route(atlas,x,unit.id,dest,index,unit.owner).takeIf{it.isNotEmpty()}?.let{dest to it}}.minByOrNull{it.second.size}?:continue
+   x=x.copy(marches=x.marches+GlobalMarch(unit.id,target.second));redeployed++
+  }
+  if(recruitment==0&&diplomacy==0&&trades==0&&redeployed==0)return x
+  return x.copy(notes=(x.notes+"【世界】NPC新建编制$recruitment，调防$redeployed，外交变化$diplomacy，跨境贸易$trades项，合计收益$total。").takeLast(32))
  }
  fun verify(c:GlobalCampaign){
   require(c.foreignRelations.size<=limit&&c.foreignRelations.map{it.first to it.second}.distinct().size==c.foreignRelations.size)

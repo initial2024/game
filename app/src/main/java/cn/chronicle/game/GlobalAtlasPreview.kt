@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  val scope=rememberCoroutineScope();var campaign by remember(hash){mutableStateOf(initial)};var saving by remember(hash){mutableStateOf(false)};var failure by remember(hash){mutableStateOf("")}
  var personName by remember(hash){mutableStateOf("无名君主")};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf("30")};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)};var attackUnits by remember(hash){mutableStateOf<Set<Int>>(emptySet())}
  var era by remember(hash){mutableStateOf("古代")};var year by remember(hash){mutableStateOf("1000")};var newName by remember(hash){mutableStateOf("")}
+ var showHistory by remember(hash){mutableStateOf(false)}
  var playing by remember(hash){mutableStateOf(false)}
  var speed by remember(hash){mutableStateOf(1)}
  val lifecycleOwner=LocalLifecycleOwner.current
@@ -50,7 +51,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var showSearch by remember(atlas){mutableStateOf(false)}
  var movingUnit by remember(hash){mutableStateOf<Int?>(null)}
  var moveRegion by remember(hash){mutableStateOf<String?>(null)}
- BackHandler {if(!saving){playing=false;when{moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ BackHandler {if(!saving){playing=false;when{showHistory->showHistory=false;moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf("")}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
@@ -67,7 +68,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   picked=s;selected=owner(s).orEmpty()
  }
  fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
- val dialogOpen=showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
+ val dialogOpen=showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
  LaunchedEffect(dialogOpen){if(dialogOpen)playing=false}
  LaunchedEffect(hash,playing,speed,dialogOpen){if(playing)while(isActive){delay(1800L/speed);val current=campaign;if(current==null||current.year>=9999){playing=false;break};if(!saving&&!dialogOpen&&playing)change(auto=true){GlobalCampaignEngine.advanceMonth(atlas,current)}}}
  val regionCounts=remember(regionOwner){regionOwner.values.groupingBy{it}.eachCount()}
@@ -93,6 +94,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     TextButton(onClick={showDevelopment=true},enabled=!saving){Text("科技")}
     TextButton(onClick={showSea=true},enabled=!saving){Text("海贸与舰队")}
     TextButton(onClick={showChronicle=true},enabled=!saving){Text("史册与AI")}
+    TextButton(onClick={playing=false;showHistory=true},enabled=!saving){Text("疆域回放")}
+    TextButton(onClick={change{c.copy(continuousWars=!c.continuousWars)}},enabled=!saving){Text(if(c.continuousWars)"跨月战争：开" else "跨月战争：关")}
     TextButton(onClick={change{GlobalNpcEngine.setAutonomy(c,!c.autonomousWorld)}},enabled=!saving){Text(if(c.autonomousWorld)"自主世界：开" else "自主世界：关")}
     if(c.powerFantasy)TextButton(onClick={showPerks=true},enabled=!saving){Text("爽文特权设置")}
    }
@@ -116,6 +119,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   }
   Text(if(saving)"正在保存地图进度…"else campaign?.notes?.lastOrNull()?.take(90)?:("双指缩放、拖动 · 点疆域或城市 · "+if(atlas.countryLevel)"国家级地图"else"独立区域地图"),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
  }
+ if(showHistory)campaign?.let{game->GlobalTerritoryReplay(atlas,game){showHistory=false}}
  if(showSearch)AlertDialog(onDismissRequest={showSearch=false},title={Text("地图检索")},text={Column(Modifier.fillMaxWidth().heightIn(max=420.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(tab=="国家",{tab="国家";query=""},label={Text("国家")});FilterChip(tab=="城市",{tab="城市";query=""},label={Text("城市")})}
   OutlinedTextField(query,{query=it.take(80)},label={Text("查找"+tab)},singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -249,9 +253,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  }
  if(showWar)campaign?.let{game->
   AlertDialog(onDismissRequest={if(!saving)showWar=false},title={Text("全球战事")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-   Text("同一交战双方最多三条独立战线，额外战线须有独立编制；年末按稳定顺序结算。尚无最后领地吞并。",style=MaterialTheme.typography.bodySmall)
+   Text("同一交战双方最多三条独立战线，额外战线须有独立编制；旧战事年末结算，新开跨月陆战在3个月后结算。尚无最后领地吞并。",style=MaterialTheme.typography.bodySmall)
    if(game.wars.isEmpty())Text("暂无进行中战事")
-   game.wars.forEach{w->Text("${countryName(w.attacker)} / ${countryName(w.defender)} · ${regions[w.target]?.sourceName?:w.target} · ${w.participantIds.size}支编制 · 距年末${12-game.month}月")}
+   game.wars.forEach{w->Text("${countryName(w.attacker)} / ${countryName(w.defender)} · ${regions[w.target]?.sourceName?:w.target} · ${w.participantIds.size}支编制 · ${w.monthsRemaining?.let{"剩余${it}月 · "+when(it){3->"动员";2->"进行";else->"待结算"}}?:"距年末${12-game.month}月"}")}
    val opponents=(game.wars.flatMap{listOf(it.attacker to it.defender,it.defender to it.attacker)}+game.seaConflict?.let{listOf(it.attacker to it.defender,it.defender to it.attacker)}.orEmpty()).filter{it.first==game.home}.map{it.second}.distinct()
    opponents.forEach{opponent->var confirmPeace by remember(opponent){mutableStateOf(false)};val reason=GlobalPeaceEngine.problem(game,opponent);if(!confirmPeace)OutlinedButton(onClick={confirmPeace=true},enabled=!saving&&reason==null){Text("与${countryName(opponent)}议和 · 40")}else{Text("支付40，双方所有未结算战线停止、动员费不退、现有领土不变。");TextButton(onClick={change{GlobalPeaceEngine.negotiate(game,opponent)};confirmPeace=false},enabled=!saving&&reason==null){Text("确认议和")};TextButton(onClick={confirmPeace=false}){Text("取消")}}}
    game.truces.filter{it.first==game.home||it.second==game.home}.forEach{t->Text("停战：${countryName(if(t.first==game.home)t.second else t.first)} · 至${t.untilYear}年初")}
@@ -263,7 +267,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   val reason=GlobalWarEngine.groupProblem(atlas,game,target,selectedUnits,borders)
   val eligible=GlobalWarEngine.eligibleUnits(atlas,game,target,borders)
   AlertDialog(onDismissRequest={confirmWar=null;attackUnits=emptySet()},title={Text("确认游戏内领地争夺")},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){
-   Text("目标：${regions[target]?.sourceName?:target}；支付${GlobalWarEngine.groupCost(selectedUnits)}资金，关系降为0，年末结算。")
+   Text("目标：${regions[target]?.sourceName?:target}；支付${GlobalWarEngine.groupCost(selectedUnits)}资金，关系降为0；${if(game.continuousWars&&borders.reaches(regionOwner,game.home,target))"3个月后"else"年末"}结算。")
    Text("选择前线编制（可选；未选使用原有国家动员公式）")
    FilterChip(selectedUnits.isEmpty(),{attackUnits=emptySet()},label={Text("国家动员")})
    eligible.forEach{unit->FilterChip(unit.id in attackUnits,{attackUnits=if(unit.id in attackUnits)attackUnits-unit.id else attackUnits+unit.id},enabled=unit.id in attackUnits||attackUnits.size<5,label={Text("${unit.name} · 战备${unit.readiness} · 加成${unit.readiness*30/100}")})}
@@ -370,7 +374,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     if(s.kind!="country")TextButton(onClick={select(AtlasSelection("country",id))}){Text("打开所属国家")}
     OutlinedButton(onClick={selected=id;tab="城市";query="";picked=null;showSearch=true}){Text("查看所属城市")}
    }
-   Text("全球纪年支持月度行军、年度多战线结算、议和、贸易与人物生涯。自主世界可让NPC主动建立边疆编制、发展相邻外交与贸易。所有初始国情、贸易和军事参数均为架空游戏数值。",style=MaterialTheme.typography.bodySmall)
+   Text("全球纪年支持月度行军、跨月或年度多战线结算、议和、贸易、疆域回放与人物生涯。自主世界可让NPC主动建立边疆编制、发展相邻外交与贸易。所有初始国情、贸易和军事参数均为架空游戏数值。",style=MaterialTheme.typography.bodySmall)
    if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
   }},confirmButton={TextButton(onClick={picked=null}){Text("关闭")}})
  }

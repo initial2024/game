@@ -71,11 +71,20 @@ object GlobalUnitEngine {
   require(c.units.any{it.id==id&&it.owner==c.home}){"编制不存在或无权操作"}
   return note(c.copy(units=c.units.filterNot{it.id==id}),"【军政】解除一项虚构编制。")
  }
+ fun pruneDisplaced(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
+  val owners=GlobalCampaignEngine.owners(atlas,c)
+  val locked=c.wars.flatMap{it.participantIds}.toSet()
+  val kept=c.units.filter{owners[it.region]==it.owner||it.id in locked}
+  if(kept.size==c.units.size)return c
+  return note(c.copy(units=kept,marches=c.marches.filter{m->kept.any{it.id==m.unitId}}),"【军政】驻地易主的非参战编制已解除。")
+ }
  fun advance(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
   val owners=GlobalCampaignEngine.owners(atlas,c)
   val states=c.countries.toMutableMap()
-  val kept=c.units.filter{owners[it.region]==it.owner}.sortedBy{it.id}
+  val locked=c.wars.flatMap{it.participantIds}.toSet()
+  val kept=c.units.filter{owners[it.region]==it.owner||it.id in locked}.sortedBy{it.id}
   val updated=kept.map{u->
+   if(owners[u.region]!=u.owner)return@map u
    val n=states.getValue(u.owner)
    val funded=n.treasury>=2L
    if(funded)states[u.owner]=n.copy(treasury=n.treasury-2)

@@ -23,7 +23,7 @@ object GlobalPeaceEngine {
   val home=c.countries.getValue(c.home);val other=c.countries.getValue(target)
   val truce=GlobalTruce(minOf(c.home,target),maxOf(c.home,target),minOf(9999,c.year+2))
   val history=fronts.map{GlobalWarRecord(it.attacker,it.defender,it.target,c.year,"议和停战 · 领地不变，动员费不退")}
-  return c.copy(wars=c.wars-fronts.toSet(),seaConflict=if(naval!=null)null else c.seaConflict,seaAccess=c.seaAccess?.takeUnless{it.defender==target},warHistory=(c.warHistory+history).takeLast(128),truces=c.truces+truce,
+  return GlobalConflictYear.remember(c).copy(wars=c.wars-fronts.toSet(),seaConflict=if(naval!=null)null else c.seaConflict,seaAccess=c.seaAccess?.takeUnless{it.defender==target},warHistory=(c.warHistory+history).takeLast(128),truces=c.truces+truce,
    countries=c.countries+(c.home to home.copy(treasury=home.treasury-fee))+(target to other.copy(treasury=(other.treasury+fee).coerceAtMost(100000000000L))),
    diplomacy=c.diplomacy+(target to maxOf(30,c.diplomacy[target]?:50)),notes=(c.notes+"【外交】与${other.name}达成架空停战协议，支付$fee，至${truce.untilYear}年初到期；现有领土不变。").takeLast(32))
  }

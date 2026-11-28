@@ -23,10 +23,10 @@ object GlobalTradeEngine {
   return note(c.copy(tradePartners=c.tradePartners-target),"【贸易】终止贸易协议。")
  }
  fun active(c:GlobalCampaign,target:String)=target in c.tradePartners&&(c.diplomacy[target]?:50)>=60&&!conflict(c,target)
- internal fun settle(c:GlobalCampaign):GlobalCampaign{
+ internal fun settle(c:GlobalCampaign,blockedPairs:Set<Pair<String,String>> = emptySet()):GlobalCampaign{
   if(c.tradePartners.isEmpty())return c
   val states=c.countries.toMutableMap();var total=0L
-  for(target in c.tradePartners.sorted())if(active(c,target)){
+  for(target in c.tradePartners.sorted())if(active(c,target)&&GlobalNpcEngine.pair(c.home,target) !in blockedPairs){
    val home=states.getValue(c.home);val partner=states.getValue(target)
    val revenue=2L+minOf(home.prosperity,partner.prosperity)/10
    states[c.home]=home.copy(treasury=(home.treasury+revenue).coerceAtMost(100000000000L))
