@@ -5,11 +5,11 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
 import kotlinx.serialization.json.*
 
-// Import inspection only. Do not coerce global geometry into the old regional MapScenario.
+// Global atlas import is isolated from the old regional game scenario.
 data class APlusMapPreview(val countries:Int,val regions:Int,val cities:Int,val waters:Int,val countryLevel:Boolean)
 object APlusMapImport {
  private val wanted=setOf("country_simple.json","region_simple.json","city.json","water.json")
- fun inspect(source:ByteArray):APlusMapPreview {
+ internal fun read(source:ByteArray):Map<String,JsonArray> {
   require(source.size in 4..(16*1024*1024)){"地图压缩包大小超限"}
   val bytes=source.copyOf()
   val header=bytes.copyOfRange(0,4)
@@ -47,6 +47,11 @@ object APlusMapImport {
     }
    }
   }
+  require(files.containsKey("country_simple.json")&&files.containsKey("region_simple.json")){"缺少国家或区域图层"}
+  return files
+ }
+ fun inspect(source:ByteArray):APlusMapPreview=preview(read(source))
+ internal fun preview(files:Map<String,JsonArray>):APlusMapPreview {
   val countries=files.getValue("country_simple.json");val regions=files.getValue("region_simple.json")
   fun signatures(features:JsonArray)=features.map{val o=it.jsonObject; Pair(o["properties"]?.jsonObject?.get("cid")?.jsonPrimitive?.content,o["geometry"])}.toSet()
   return APlusMapPreview(countries.size,regions.size,files["city.json"]?.size?:0,files["water.json"]?.size?:0,countries.size==regions.size&&signatures(countries)==signatures(regions))
