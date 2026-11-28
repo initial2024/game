@@ -52,7 +52,7 @@ object GlobalSeaEngine {
    val pair=owners(atlas,c,route)?:continue
    if(pair.first!=c.home||pair.second==c.home||(c.diplomacy[pair.second]?:50)<50||conflict?.route==route)continue
    val a=states.getValue(pair.first);val b=states.getValue(pair.second)
-   val gain=5L+minOf(a.fleet,b.fleet).toLong()
+   val gain=5L+minOf(a.fleet,b.fleet).toLong()+minOf(a.technology["航运"]?:0,b.technology["航运"]?:0)
    states[pair.first]=a.copy(treasury=(a.treasury+gain).coerceAtMost(100000000000L))
    states[pair.second]=b.copy(treasury=(b.treasury+gain).coerceAtMost(100000000000L))
    income+=gain

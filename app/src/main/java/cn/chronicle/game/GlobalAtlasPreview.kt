@@ -30,7 +30,7 @@ import kotlinx.coroutines.*
  var personName by remember(hash){mutableStateOf("无名君主")};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf("30")};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)}
  var era by remember(hash){mutableStateOf("古代")};var year by remember(hash){mutableStateOf("1000")};var newName by remember(hash){mutableStateOf("")}
  fun change(block:()->GlobalCampaign){if(saving)return;saving=true;scope.launch{try{val next=withContext(Dispatchers.Default){block()};persist(next);campaign=next;failure=""}catch(e:CancellationException){throw e}catch(e:Exception){failure=e.message?:"操作失败"}finally{saving=false}}}
- var showSea by remember(hash){mutableStateOf(false)};var portA by remember(hash){mutableStateOf("")};var portB by remember(hash){mutableStateOf("")};var water by remember(hash){mutableStateOf("")};var narrative by remember(hash){mutableStateOf("")};var narrating by remember(hash){mutableStateOf(false)};var showChronicle by remember(hash){mutableStateOf(false)};var showDevelopment by remember(hash){mutableStateOf(false)};var showUnits by remember(hash){mutableStateOf(false)}
+ var showSea by remember(hash){mutableStateOf(false)};var portA by remember(hash){mutableStateOf("")};var portB by remember(hash){mutableStateOf("")};var water by remember(hash){mutableStateOf("")};var narrative by remember(hash){mutableStateOf("")};var narrating by remember(hash){mutableStateOf(false)};var showChronicle by remember(hash){mutableStateOf(false)};var showDevelopment by remember(hash){mutableStateOf(false)};var showUnits by remember(hash){mutableStateOf(false)};var showCivic by remember(hash){mutableStateOf(false)}
  var chatCountry by remember(hash){mutableStateOf<String?>(null)}
  var picked by remember(atlas){mutableStateOf<AtlasSelection?>(null)}
  var home by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
@@ -38,7 +38,7 @@ import kotlinx.coroutines.*
  var zoom by remember(atlas){mutableFloatStateOf(1f)}
  var pan by remember(atlas){mutableStateOf(Offset.Zero)}
  var showCities by remember(atlas){mutableStateOf(true)}
- BackHandler {if(!saving){when{showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->confirmWar=null;showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ BackHandler {if(!saving){when{showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->confirmWar=null;showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf("")}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
@@ -68,6 +68,7 @@ import kotlinx.coroutines.*
     TextButton(onClick={showLife=true},enabled=!saving){Text("人物")}
     TextButton(onClick={showWar=true},enabled=!saving){Text("战事 · ${c.wars.size}")}
     TextButton(onClick={showUnits=true},enabled=!saving){Text("军政")}
+    TextButton(onClick={showCivic=true},enabled=!saving){Text("朝堂") }
     TextButton(onClick={showDevelopment=true},enabled=!saving){Text("科技") }
     TextButton(onClick={showSea=true},enabled=!saving){Text("海贸与舰队")}
     TextButton(onClick={showChronicle=true},enabled=!saving){Text("史册与AI")}
@@ -121,10 +122,39 @@ import kotlinx.coroutines.*
   }
   Text("独立全球纪年 · 本地地图与进度自动保存 · 初始国情为架空数据",style=MaterialTheme.typography.bodySmall)
  }
+ if(showCivic)campaign?.let{game->
+  val n=game.countries.getValue(game.home);val civic=game.civic
+  AlertDialog(onDismissRequest={if(!saving)showCivic=false},title={Text("朝堂与民生")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   if(civic==null){
+    Text("可选朝堂系统：启用后增加官员俸禄、年度民生事件和地方巡游；原存档默认不启用。")
+    Button(onClick={change{GlobalCivicEngine.enable(game)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)){Text("启用朝堂治理")}
+   }else{
+    Text("每个官职每年限一次任免；有俸禄支出。")
+    GlobalCivicEngine.offices.forEach{office->
+     HorizontalDivider();val m=civic.ministers[office]
+     Text(GlobalCivicEngine.officeName(game.era,office),style=MaterialTheme.typography.titleSmall)
+     Text(if(m==null)"空缺"else"${m.name} · 能力${m.ability} · 忠诚${m.loyalty}")
+     var name by remember(office){mutableStateOf("")}
+     OutlinedTextField(name,{name=it.take(32)},label={Text("候任官员姓名")},singleLine=true)
+     OutlinedButton(onClick={change{GlobalCivicEngine.appoint(game,office,name.trim())}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&civic.changed[office]!=game.year&&n.treasury>=10&&GlobalLifeEngine.nameValid(name.trim())){Text("任命／更换 · 10")}
+     if(m!=null)TextButton(onClick={change{GlobalCivicEngine.remove(game,office)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&civic.changed[office]!=game.year){Text("免职")}
+    }
+    HorizontalDivider();Text("年度民生事件",style=MaterialTheme.typography.titleSmall)
+    val event=civic.pending
+    if(event==null)Text("暂无待处理事件")else{
+     Text("${cities[event.city]?.name?:event.city} · ${event.kind}")
+     Text(when(event.kind){"歉收"->"不拨款将降低稳定；拨款可改善稳定。";"商贸集会"->"拨款可改善繁荣。";else->"拨款支持文教，改善繁荣。"})
+     OutlinedButton(onClick={change{GlobalCivicEngine.respond(atlas,game,true)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&n.treasury>=GlobalCivicEngine.eventCost(event.kind)){Text("拨款处理 · ${GlobalCivicEngine.eventCost(event.kind)}")}
+     TextButton(onClick={change{GlobalCivicEngine.respond(atlas,game,false)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)){Text("不拨款")}
+    }
+   }
+   if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
+  }},confirmButton={TextButton(onClick={showCivic=false},enabled=!saving){Text("关闭")}})
+ }
  if(showDevelopment)campaign?.let{game->
   val n=game.countries.getValue(game.home)
   AlertDialog(onDismissRequest={if(!saving)showDevelopment=false},title={Text("国家科技与发展")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-   Text("研究需要资金，次年完成。农业和工艺增加游戏年度收入；航运及教育等级保留为后续制度接口。",style=MaterialTheme.typography.bodySmall)
+   Text("研究需要资金，次年完成。农业和工艺增加年度收入；航运增加双边海贸收益；教育提升子嗣培养效果。",style=MaterialTheme.typography.bodySmall)
    n.research?.let{Text("在研：${GlobalDevelopmentEngine.fieldName(game.era,it.field)} · ${it.dueYear}年完成")}
    GlobalDevelopmentEngine.fields.forEach{field->
     val level=n.technology[field]?:0;val cost=GlobalDevelopmentEngine.researchCost(n,field)
@@ -256,6 +286,7 @@ import kotlinx.coroutines.*
      TextButton(onClick={picked=null;chatCountry=id},enabled=!saving){Text("与该国虚构角色交谈")}
      if(c!=null&&GlobalLifeEngine.canGovern(game))TextButton(onClick={if(id==game.home)portA=c.id else portB=c.id;picked=null;showSea=true},enabled=!saving){Text(if(id==game.home)"设为架空本国港口"else"设为架空外国港口")}
      Text("模拟人口${n.population} · 国库${n.treasury} · 税率${n.tax}% · 稳定${n.stability} · 繁荣${n.prosperity}")
+     if(c!=null&&id==game.home&&game.civic!=null){val actor=game.actor;OutlinedButton(onClick={change{GlobalCivicEngine.visit(atlas,game,c.id)}},enabled=!saving&&actor!=null&&actor.alive&&!actor.retired&&actor.yearlyActions<3&&actor.wealth>=3&&game.civic.lastVisitYear!=game.year){Text("地方巡游 · 3私产")}}
      if(!GlobalLifeEngine.canGovern(game)){Text("当前人物没有国家统治权。可查看国情，在人物面板经营个人生涯。",style=MaterialTheme.typography.bodySmall)}else if(id==game.home){
       if(c==null){
        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={change{GlobalCampaignEngine.setTax(game,-2)}},enabled=!saving&&n.tax>5){Text("减税")};OutlinedButton(onClick={change{GlobalCampaignEngine.setTax(game,2)}},enabled=!saving&&n.tax<35){Text("增税")}}

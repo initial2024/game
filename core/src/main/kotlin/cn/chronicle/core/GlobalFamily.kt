@@ -28,7 +28,7 @@ object GlobalFamilyEngine {
  fun educate(c:GlobalCampaign,id:Int):GlobalCampaign{
   val p=active(c);val child=c.children.firstOrNull{it.id==id}?:error("子嗣不存在")
   require(child.parent==p.id&&!child.inherited&&c.year-child.birthYear in 6..17&&child.education<100&&p.wealth>=5){"须为本家庭学龄子嗣，且有个人资金"}
-  return c.copy(actor=p.copy(wealth=p.wealth-5,yearlyActions=p.yearlyActions+1),children=c.children.map{if(it.id==id)it.copy(education=(it.education+8).coerceAtMost(100))else it})
+  return c.copy(actor=p.copy(wealth=p.wealth-5,yearlyActions=p.yearlyActions+1),children=c.children.map{if(it.id==id)it.copy(education=(it.education+8+(c.countries.getValue(c.home).technology["教育"]?:0)).coerceAtMost(100))else it})
  }
  fun eligible(c:GlobalCampaign):List<GlobalChild>{
   val p=c.actor?:return emptyList()
