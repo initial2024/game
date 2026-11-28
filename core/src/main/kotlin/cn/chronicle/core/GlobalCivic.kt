@@ -3,11 +3,13 @@ package cn.chronicle.core
 import kotlinx.serialization.Serializable
 import kotlin.random.Random
 
-@Serializable data class GlobalMinister(val office:String,val name:String,val ability:Int,val loyalty:Int=60,val appointedYear:Int)
+@Serializable data class GlobalMinister(val office:String,val name:String,val ability:Int,val loyalty:Int=60,val appointedYear:Int,val faction:String="务实")
 @Serializable data class GlobalCivicEvent(val city:String,val kind:String,val year:Int)
-@Serializable data class GlobalCivicState(val ministers:Map<String,GlobalMinister> = emptyMap(),val changed:Map<String,Int> = emptyMap(),val pending:GlobalCivicEvent?=null,val lastVisitYear:Int?=null)
+@Serializable data class GlobalCivicState(val ministers:Map<String,GlobalMinister> = emptyMap(),val changed:Map<String,Int> = emptyMap(),val pending:GlobalCivicEvent?=null,val lastVisitYear:Int?=null,val policy:String="均衡",val lastPolicyYear:Int?=null)
 object GlobalCivicEngine {
  val offices=listOf("财政","民政","文教")
+ val factions=listOf("务实","财赋","民生","文教")
+ val policies=listOf("均衡","财赋","民生","文教")
  val kinds=listOf("歉收","商贸集会","书院筹建")
  fun officeName(era:String,office:String)=when(era){
   "古代","中世纪"->when(office){"财政"->"户部";"民政"->"内政";else->"礼学"}
@@ -25,8 +27,15 @@ object GlobalCivicEngine {
   require(office in offices&&GlobalLifeEngine.nameValid(name)&&civic.changed[office]!=c.year&&n.treasury>=10){"无效官职、姓名、资金或年度任免限制"}
   require(civic.ministers.values.none{it.name==name&&it.office!=office}){"同一名称不能兼任其他职位"}
   val ability=Random(c.seed xor c.year.toLong()*1009L xor office.hashCode().toLong()).nextInt(40,81)
-  val minister=GlobalMinister(office,name,ability,appointedYear=c.year)
+  val faction=factions[Random(c.seed xor c.year.toLong()*7919L xor office.hashCode().toLong()).nextInt(factions.size)]
+  val minister=GlobalMinister(office,name,ability,appointedYear=c.year,faction=faction)
   return note(c.copy(civic=civic.copy(ministers=civic.ministers+(office to minister),changed=civic.changed+(office to c.year)),countries=c.countries+(c.home to n.copy(treasury=n.treasury-10))),"【朝堂】任命$name 担任${officeName(c.era,office)}职务。")
+ }
+ fun setPolicy(c:GlobalCampaign,policy:String):GlobalCampaign{
+  GlobalLifeEngine.requireGovern(c)
+  val s=c.civic?:error("朝堂未启用")
+  require(policy in policies&&policy!=s.policy&&s.lastPolicyYear!=c.year){"每年最多调整一次政策"}
+  return note(c.copy(civic=s.copy(policy=policy,lastPolicyYear=c.year)),"【朝议】年度政策调整为$policy。")
  }
  fun remove(c:GlobalCampaign,office:String):GlobalCampaign{
   GlobalLifeEngine.requireGovern(c)
@@ -70,7 +79,8 @@ object GlobalCivicEngine {
   val ministers=now.ministers.toSortedMap().mapValues{(_,m)->
    val paid=n.treasury>=4
    if(paid)n=n.copy(treasury=n.treasury-4)
-   val loyalty=(m.loyalty+if(paid)2 else -8).coerceIn(0,100)
+   val alignment=if(now.policy=="均衡"||m.faction=="务实")0 else if(m.faction==now.policy)3 else -2
+   val loyalty=(m.loyalty+(if(paid)2 else -8)+alignment).coerceIn(0,100)
    if(paid&&loyalty>=50&&m.ability>=60){
     n=when(m.office){
      "财政"->n.copy(treasury=(n.treasury+2).coerceAtMost(100000000000L))
@@ -80,6 +90,7 @@ object GlobalCivicEngine {
    }
    m.copy(loyalty=loyalty)
   }
+  if(ministers.values.count{it.loyalty<25}>=2)n=n.copy(stability=(n.stability-2).coerceAtLeast(0))
   val owners=GlobalCampaignEngine.owners(atlas,next)
   val cities=atlas.cities.filter{owners[it.regionId]==c.home}.sortedBy{it.id}
   val rng=Random(c.seed xor c.year.toLong()*1223L)
@@ -90,9 +101,10 @@ object GlobalCivicEngine {
  fun verify(atlas:GlobalAtlas,c:GlobalCampaign){
   val s=c.civic?:return
   require(s.ministers.keys.all{it in offices}&&s.changed.keys.all{it in offices}&&s.changed.values.all{it<=c.year})
-  require(s.ministers.all{(k,m)->k==m.office&&GlobalLifeEngine.nameValid(m.name)&&m.ability in 40..80&&m.loyalty in 0..100&&m.appointedYear<=c.year&&s.changed[k]==m.appointedYear})
+  require(s.ministers.all{(k,m)->k==m.office&&GlobalLifeEngine.nameValid(m.name)&&m.ability in 40..80&&m.faction in factions&&m.loyalty in 0..100&&m.appointedYear<=c.year&&s.changed[k]==m.appointedYear})
   require(s.ministers.values.map{it.name}.distinct().size==s.ministers.size)
   require(s.lastVisitYear==null||s.lastVisitYear<=c.year)
+  require(s.policy in policies&&(s.lastPolicyYear==null||s.lastPolicyYear<=c.year))
   s.pending?.let{require(it.year==c.year&&it.kind in kinds&&atlas.cities.any{city->city.id==it.city})}
  }
 }
