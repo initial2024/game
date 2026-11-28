@@ -55,7 +55,7 @@ class MapIntegrationTest {
 
  @Test fun countyCityHasWorkingBuildingsAndPersistsAfterConstruction(){
   val vm=ViewModelProvider(compose.activity)[GameViewModel::class.java];compose.waitUntil(30000){vm.state.value.ready}
-  vm.newGame("府县验收国","君主","综合发展","标准","1847",setting=EraRules.ANCIENT);compose.waitUntil(30000){vm.state.value.world?.name=="府县验收国"&&!vm.state.value.busy};if(!vm.state.value.paused)vm.toggleClock();vm.message("")
+  compose.runOnUiThread{vm.newGame("府县验收国","君主","综合发展","标准","1847",setting=EraRules.ANCIENT)};compose.waitUntil(30000){vm.state.value.world?.name=="府县验收国"&&!vm.state.value.busy};if(!vm.state.value.paused)compose.runOnUiThread{vm.toggleClock()};compose.runOnUiThread{vm.message("")}
   openMap();ready(vm);val data=scene();assertEquals(171,(0 until data.getJSONArray("groups").length()).count {data.getJSONArray("groups").getJSONObject(it).getString("rank")=="县"})
   fun county(){touch("#search");compose.waitUntil(10000){js("!!document.querySelector('input[type=search]')")=="true"};js("(function(){const e=document.querySelector('input[type=search]');e.value='长安县';e.dispatchEvent(new Event('input',{bubbles:true}));return true})()");compose.waitUntil(10000){js("!!document.querySelector('#panel button.listing[title=\"county-jingji-01\"]')")=="true"};touch("#panel button.listing[title=\"county-jingji-01\"]");compose.waitUntil(10000){compose.onAllNodesWithText("关闭城邑").fetchSemanticsNodes().isNotEmpty()}}
   county();compose.onNodeWithText("长安县",useUnmergedTree=true).assertIsDisplayed();captureMap("county-city-overview")
@@ -67,7 +67,7 @@ class MapIntegrationTest {
  }
  @Test fun mapClickNativeOrderCommitRefreshAndSaveIsolation(){
   val vm=ViewModelProvider(compose.activity)[GameViewModel::class.java];compose.waitUntil(30000){vm.state.value.ready}
-  vm.newGame("古代地图国","君主","综合发展","标准","1847",setting=EraRules.ANCIENT);compose.waitUntil(30000){vm.state.value.world?.name=="古代地图国"&&!vm.state.value.busy};if(!vm.state.value.paused)compose.runOnUiThread {vm.toggleClock()};vm.message("")
+  compose.runOnUiThread{vm.newGame("古代地图国","君主","综合发展","标准","1847",setting=EraRules.ANCIENT)};compose.waitUntil(30000){vm.state.value.world?.name=="古代地图国"&&!vm.state.value.busy};if(!vm.state.value.paused)compose.runOnUiThread {vm.toggleClock()};compose.runOnUiThread{vm.message("")}
   val a=vm.state.value.slot;openMap();ready(vm);println("MAP_RENDER_DIAGNOSTICS="+js("JSON.stringify({ua:navigator.userAgent,size:[innerWidth,innerHeight],body:[document.body.scrollWidth,document.body.scrollHeight],canvas:document.querySelector('#map').getBoundingClientRect().toJSON(),map:__tianxiaDiagnostics(),error:window.__mapRenderError||null})"));assertEquals("game-slot-$a",scene().getString("id"));assertEquals("古代地图国",scene().getJSONArray("polities").getJSONObject(0).getString("name"));captureMap("map-native-ancient")
   cityClick("澄江城");compose.onNodeWithText("城邑名称").performTextReplacement("澄江新城");compose.onNodeWithText("申请更名 · 5万两").performScrollTo().performClick();compose.onNodeWithText("确认执行").performClick();compose.waitUntil(10000){!vm.state.value.busy&&vm.state.value.world!!.pending.any {it.command.type=="CITY_RENAME"}}
   compose.onNodeWithTag("map-clock").performClick();compose.waitUntil(15000){vm.state.value.world?.cartography?.places?.get("city-r0")?.name=="澄江新城"};compose.onNodeWithTag("map-clock").performClick();ready(vm)
@@ -80,8 +80,8 @@ class MapIntegrationTest {
   while(vm.state.value.speed!=64)compose.onNodeWithTag("map-speed").performClick();compose.onNodeWithTag("map-clock").performClick();compose.waitUntil(30000){vm.state.value.world?.cartography?.placeStates?.get("settlement-r0")?.status=="active"};compose.onNodeWithTag("map-clock").performClick();ready(vm)
   assertEquals("active",scene().getJSONObject("placeStates").getJSONObject("settlement-r0").getString("status"));cityClick("澄江新邑");captureMap("map-native-completed");compose.onNodeWithText("关闭城邑").performClick()
   val device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());val portraitController=compose.activity.mapController;device.setOrientationLeft();compose.waitUntil(30000){compose.activity.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE&&compose.activity.mapController!=null&&compose.activity.mapController!==portraitController};ready(vm);assertEquals("true",js("innerWidth>innerHeight"));assertEquals("active",scene().getJSONObject("placeStates").getJSONObject("settlement-r0").getString("status"));captureMap("map-landscape");val landscapeController=compose.activity.mapController;device.setOrientationNatural();device.unfreezeRotation();compose.waitUntil(30000){compose.activity.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT&&compose.activity.mapController!=null&&compose.activity.mapController!==landscapeController};ready(vm)
-  vm.newGame("另一条世界线","新君","综合发展","标准","0",setting="工业初兴");compose.waitUntil(30000){vm.state.value.world?.name=="另一条世界线"&&!vm.state.value.busy};if(!vm.state.value.paused)compose.runOnUiThread {vm.toggleClock()};ready(vm);assertNotEquals("game-slot-$a",scene().getString("id"));assertEquals("澄江城",scene().getJSONObject("places").getJSONObject("city-r0").getString("name"))
-  vm.load(a);compose.waitUntil(15000){vm.state.value.slot==a&&!vm.state.value.busy};ready(vm);assertEquals("澄江新城",scene().getJSONObject("places").getJSONObject("city-r0").getString("name"))
+  compose.runOnUiThread{vm.newGame("另一条世界线","新君","综合发展","标准","0",setting="工业初兴")};compose.waitUntil(30000){vm.state.value.world?.name=="另一条世界线"&&!vm.state.value.busy};if(!vm.state.value.paused)compose.runOnUiThread {vm.toggleClock()};ready(vm);assertNotEquals("game-slot-$a",scene().getString("id"));assertEquals("澄江城",scene().getJSONObject("places").getJSONObject("city-r0").getString("name"))
+  compose.runOnUiThread{vm.load(a)};compose.waitUntil(15000){vm.state.value.slot==a&&!vm.state.value.busy};ready(vm);assertEquals("澄江新城",scene().getJSONObject("places").getJSONObject("city-r0").getString("name"))
   // Finger taps in the supplied HTML select a real country; native confirmation
   // creates a targeted order rather than globally increasing all relations.
   val neighbor=vm.state.value.world!!.neighbors[1].name
@@ -94,8 +94,8 @@ class MapIntegrationTest {
   compose.onNodeWithText("向${neighbor}派使").performScrollTo().performClick()
   compose.onNodeWithText("确认执行").performClick()
   compose.waitUntil(10000){vm.state.value.world!!.pending.any {it.command.type=="DIPLOMACY_TARGET"&&it.command.target=="neighbor-1"}}
-  while(vm.state.value.speed!=4)vm.changeSpeed()
-  vm.toggleClock();compose.waitUntil(20000){vm.state.value.world!!.pending.none {it.command.type=="DIPLOMACY_TARGET"}};vm.toggleClock();ready(vm)
+  compose.runOnUiThread{while(vm.state.value.speed!=4)vm.changeSpeed()}
+  compose.runOnUiThread{vm.toggleClock()};compose.waitUntil(20000){vm.state.value.world!!.pending.none {it.command.type=="DIPLOMACY_TARGET"}};compose.runOnUiThread{vm.toggleClock()};ready(vm)
   assertTrue(vm.state.value.world!!.recent.flatMap {it.events}.any {it.contains("双边使团抵达${neighbor}")})
   captureMap("map-targeted-diplomacy")
   val oldRegion=CrownEngine.units(vm.state.value.world!!).first {it.id=="field"}.region
@@ -115,7 +115,7 @@ class MapIntegrationTest {
   assertEquals(oldRegion,CrownEngine.units(vm.state.value.world!!).first {it.id=="field"}.region)
   compose.onNodeWithText("确认执行").performClick()
   compose.waitUntil(10000){vm.state.value.world!!.pending.any {it.command.type=="ARMY_MOVE"&&it.command.target=="field"&&it.command.region==2}}
-  vm.toggleClock();compose.waitUntil(30000){CrownEngine.units(vm.state.value.world!!).first {it.id=="field"}.region==2};vm.toggleClock();ready(vm)
+  compose.runOnUiThread{vm.toggleClock()};compose.waitUntil(30000){CrownEngine.units(vm.state.value.world!!).first {it.id=="field"}.region==2};compose.runOnUiThread{vm.toggleClock()};ready(vm)
   compose.onNodeWithText("取消选军").performClick();captureMap("map-army-arrived")
   Store(compose.activity).use {assertEquals(2,CrownEngine.units(it.load(a)!!).first {u->u.id=="field"}.region)}
   val saved=vm.state.value.world!!;val marker=JSONObject().put("slot",a).put("revision",saved.revision).put("name",saved.name);java.io.File(compose.activity.getExternalFilesDir(null),"map-checkpoint.json").writeText(marker.toString())

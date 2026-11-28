@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 #include <chrono>
+#include <android/log.h>
+#include <algorithm>
 
 static llama_model * model=nullptr;
 static llama_context * ctx=nullptr;
@@ -34,26 +36,34 @@ static jbyteArray generate(JNIEnv* env,jbyteArray input,jint limit,jint timeout,
  stop.store(false);deadline.store(nowms()+timeout);llama_kv_self_clear(ctx);
  const jsize length=env->GetArrayLength(input);std::string prompt(length,'\0');env->GetByteArrayRegion(input,0,length,reinterpret_cast<jbyte*>(prompt.data()));
  const auto* vocab=llama_model_get_vocab(model);
+ const int64_t started=nowms();int decode_status=0;int produced=0;const char* stage="prefill";
  int count=-llama_tokenize(vocab,prompt.c_str(),prompt.size(),nullptr,0,true,true);
  if(count<=0||count+limit+8>static_cast<int>(llama_n_ctx(ctx))) {deadline.store(0);fail(env,"Prompt exceeds context limit");return nullptr;}
  std::vector<llama_token> tokens(count);llama_tokenize(vocab,prompt.c_str(),prompt.size(),tokens.data(),count,true,true);
  bool ok=true;
  for(int offset=0;offset<count;offset+=128) {
   int n=std::min(128,count-offset);
-  if(abort_run(nullptr)||llama_decode(ctx,llama_batch_get_one(tokens.data()+offset,n))!=0) {ok=false;break;}
+  if(abort_run(nullptr)) {ok=false;break;}
+  decode_status=llama_decode(ctx,llama_batch_get_one(tokens.data()+offset,n));if(decode_status!=0){ok=false;break;}
  }
+ if(ok)stage="decode";
+ __android_log_print(ANDROID_LOG_INFO,"ChronicleInference","prefill_ms=%lld prompt_tokens=%d status=%d",static_cast<long long>(nowms()-started),count,decode_status);
  auto* sampler=llama_sampler_init_greedy();std::string output;int64_t last_progress=0;
  jmethodID progress=nullptr;if(sink){auto cls=env->GetObjectClass(sink);progress=env->GetMethodID(cls,"onProgress","([B)V");env->DeleteLocalRef(cls);}
  for(int i=0;ok&&i<std::min(256,static_cast<int>(limit))&&!abort_run(nullptr);++i) {
   auto token=llama_sampler_sample(sampler,ctx,-1);if(llama_vocab_is_eog(vocab,token)) break;
   char buf[256];int n=llama_token_to_piece(vocab,token,buf,sizeof(buf),0,true);
   if(n>0)output.append(buf,n);
+  ++produced;
   if(sink&&progress&&nowms()-last_progress>=80){auto data=env->NewByteArray(output.size());env->SetByteArrayRegion(data,0,output.size(),reinterpret_cast<const jbyte*>(output.data()));env->CallVoidMethod(sink,progress,data);env->DeleteLocalRef(data);last_progress=nowms();if(env->ExceptionCheck()){ok=false;break;}}
-  if(llama_decode(ctx,llama_batch_get_one(&token,1))!=0) {ok=false;break;}
+  if(i+1>=std::min(256,static_cast<int>(limit)))break;
+  if(abort_run(nullptr)){ok=false;break;}
+  decode_status=llama_decode(ctx,llama_batch_get_one(&token,1));if(decode_status!=0){ok=false;break;}
  }
- llama_sampler_free(sampler);bool aborted=abort_run(nullptr);deadline.store(0);llama_kv_self_clear(ctx);
+ llama_sampler_free(sampler);bool cancelled=stop.load();bool timed_out=deadline.load()>0&&nowms()>deadline.load();bool aborted=cancelled||timed_out;deadline.store(0);llama_kv_self_clear(ctx);
+ __android_log_print(ANDROID_LOG_INFO,"ChronicleInference","stage=%s produced=%d elapsed_ms=%lld decode_status=%d cancelled=%d timed_out=%d",stage,produced,static_cast<long long>(nowms()-started),decode_status,cancelled,timed_out);
  if(env->ExceptionCheck())return nullptr;
- if(!ok||aborted) {fail(env,"Inference interrupted or timed out");return nullptr;}
+ if(!ok||aborted) {fail(env,cancelled?"Inference cancelled":timed_out?"Inference timed out":stage==std::string("prefill")?"Prompt decode failed":"Token decode failed");return nullptr;}
  auto result=env->NewByteArray(output.size());env->SetByteArrayRegion(result,0,output.size(),reinterpret_cast<const jbyte*>(output.data()));return result;
 }
 

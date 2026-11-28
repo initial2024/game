@@ -52,6 +52,7 @@ data class ModelState(val status:String="未加载模型 · 使用规则叙事",
 class ModelManager(private val app:Context) {
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
  private val gate=Mutex()
+ private val backend:LocalInferenceBackend=LlamaInferenceBackend
  private val pause=AtomicBoolean(false)
  private val root=File(app.filesDir,"models").apply {mkdirs()}
  private val model=File(root,"active.gguf")
@@ -158,38 +159,39 @@ class ModelManager(private val app:Context) {
    val info=ActivityManager.MemoryInfo();(app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
    val requested=minOf(contextLimit,if(info.availMem<2L*1024*1024*1024)768 else 2048)
    val candidates=GgufPreflight.contextCandidates(requested,info.availMem,info.lowMemory,meta)
-   val ctx=candidates.firstOrNull()
-   require(ctx!=null){"可用内存不足（按完整权重与缓存预算），继续使用规则模式"}
+   val ctx:Int=candidates.firstOrNull()?:error("可用内存不足（按完整权重与缓存预算），继续使用规则模式")
    caller.ensureActive();update("正在自动加载本地模型…",true)
    val start=System.nanoTime();var loadedContext=ctx
    // JNI can block while mmap/context allocation runs. Keep cancellation asserted even
    // if it arrives just before native load resets its stop flag.
-   val watcher=scope.launch(Dispatchers.Default){while(isActive){if(!caller.isActive)runCatching{NativeBridge.cancel()};delay(25)}}
+   val watcher=scope.launch(Dispatchers.Default){while(isActive){if(!caller.isActive)runCatching{backend.cancel()};delay(25)}}
    try {
     var last:Exception?=null;var loaded=false
     for(candidate in candidates){
      caller.ensureActive();nativeStarted=true
      update("正在加载 "+meta.architecture+" · 上下文 "+candidate,true)
      try{
-      require(NativeBridge.load(model.path,threads.coerceAtMost(Runtime.getRuntime().availableProcessors().coerceAtLeast(1)),candidate)){"模型加载失败"}
+      require(backend.load(model.path,threads.coerceAtMost(Runtime.getRuntime().availableProcessors().coerceAtLeast(1)),candidate)){"模型加载失败"}
       caller.ensureActive();loadedContext=candidate;loaded=true;break
      }catch(e:CancellationException){throw e}catch(e:Exception){
-      caller.ensureActive();runCatching{NativeBridge.unload()};last=e
+      caller.ensureActive();runCatching{backend.unload()};last=e
       // Unsupported model failures do not become compatible with a smaller context.
       if(e.message?.contains("Context allocation failed")!=true)throw e
      }
     }
     if(!loaded)throw last?:IllegalStateException("上下文分配失败")
    }finally {withContext(NonCancellable){watcher.cancelAndJoin()}}
-   activeContext=loadedContext;mutable.value=mutable.value.copy(loaded=true);update("已加载 · ${meta.architecture} · 上下文 $loadedContext · ${"%.1f".format((System.nanoTime()-start)/1e9)} 秒")
+   activeContext=loadedContext;activeModelBytes=meta.fileBytes;activeMoe=meta.moe;mutable.value=mutable.value.copy(loaded=true);update("已加载 · ${backend.id} · ${meta.architecture} · 上下文 $loadedContext · ${"%.1f".format((System.nanoTime()-start)/1e9)} 秒")
   }catch(e:Throwable){
-   if(nativeStarted)runCatching{NativeBridge.unload()}
+   if(nativeStarted)runCatching{backend.unload()}
    mutable.value=mutable.value.copy(loaded=false)
    update(if(e is CancellationException)"加载已取消；模型文件与存档保留"else"加载失败：${e.message}；规则模式仍可游玩")
    throw e
   }finally {loadingJob=null;mutable.value=mutable.value.copy(loading=false,working=false)}
  }
  private var activeContext=1024
+ private var activeModelBytes=0L
+ private var activeMoe=false
  fun pendingDownload():ModelSpec?=runCatching {SaveJson.decodeFromString<ModelSpec>(prefs.getString("pending-spec","")!!).also {it.verify()} }.getOrNull()
  /** Persist the last successfully verified download separately from a failed or paused candidate. */
  fun installedDownload():ModelSpec? {
@@ -198,8 +200,8 @@ class ModelManager(private val app:Context) {
   val verified=runCatching {SaveJson.decodeFromString<ModelSpec>(prefs.getString("active-spec","")!!).also {it.verify()} }.getOrNull()
   return listOfNotNull(verified,pendingDownload()).firstOrNull {it.sha256==digest}
  }
- private fun format(messages:List<Pair<String,String>>)=NativeBridge.formatChat(messages.map {it.first}.toTypedArray(),messages.map {it.second.toByteArray()}.toTypedArray(),chatTemplate)
- private fun fits(prompt:ByteArray,tokens:Int)=NativeBridge.countTokens(prompt)+tokens+8<=activeContext
+ private fun format(messages:List<Pair<String,String>>)=backend.formatChat(messages.map {it.first}.toTypedArray(),messages.map {it.second.toByteArray()}.toTypedArray(),chatTemplate)
+ private fun fits(prompt:ByteArray,tokens:Int)=backend.countTokens(prompt)+tokens+8<=activeContext
  suspend fun chat(w:World,p:Person,history:List<DialogueRecord>,text:String,progress:(String)->Unit):SpokenReply=gate.withLock {
   require(isLoaded)
   val system=DialogueEngine.context(w,p,true)
@@ -208,7 +210,7 @@ class ModelManager(private val app:Context) {
   while(!fits(prompt,96)&&messages.size>2){messages=listOf(messages.first())+messages.drop(if(messages.size>=4)3 else 2);prompt=format(messages)}
   require(fits(prompt,96)){"对话超出上下文预算，请缩短消息或提高上下文上限。"}
   val coroutine=currentCoroutineContext();coroutine.ensureActive()
-  val raw=NativeBridge.generateStreaming(prompt,96,180000,NativeTokenSink {bytes->
+  val raw=backend.generateStreaming(prompt,96,180000,NativeTokenSink {bytes->
    coroutine.ensureActive()
    val partial=Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.IGNORE).onUnmappableCharacter(java.nio.charset.CodingErrorAction.IGNORE).decode(ByteBuffer.wrap(bytes)).toString()
    // Never stream an unfiltered royal identity or fabricated judgment to the player.
@@ -223,10 +225,11 @@ class ModelManager(private val app:Context) {
   caller.ensureActive()
   require(fits(prompt,tokens)){"本地AI上下文预算不足，请提高上下文或缩短问题"}
   val watcher=scope.launch(Dispatchers.Default){
-   while(isActive){if(!caller.isActive)runCatching{NativeBridge.cancel()};delay(25)}
+   while(isActive){if(!caller.isActive)runCatching{backend.cancel()};delay(25)}
   }
   try{
-   val raw=NativeBridge.generate(prompt,tokens,40000).toString(Charsets.UTF_8)
+   val timeout=if(activeMoe||activeModelBytes>=1_000_000_000L)120000 else 60000
+   val raw=backend.generate(prompt,tokens,timeout).toString(Charsets.UTF_8)
    caller.ensureActive()
    return GlobalDialogue.clean(raw,600).also{require(it.isNotBlank()){"模型没有生成有效内容"}}
   }finally{withContext(NonCancellable){watcher.cancelAndJoin()}}
@@ -262,13 +265,13 @@ class ModelManager(private val app:Context) {
   val prompt=format(listOf("system" to instruction,"user" to DialogueEngine.safeText(text).take(240)))
   require(fits(prompt,160)){"命令超过上下文预算"}
   var last:Exception?=null
-  repeat(2){try{return@withLock AiValidation.parse(NativeBridge.generate(prompt,160,18000).toString(Charsets.UTF_8),w)}catch(e:Exception){last=e}}
+  repeat(2){try{return@withLock AiValidation.parse(backend.generate(prompt,160,18000).toString(Charsets.UTF_8),w)}catch(e:Exception){last=e}}
   EraRules.parse(text,w).let {it.copy(description="模型输出未通过校验（${last?.message?.take(70)}），已退回规则解析。\n${it.description}",uncertain=true)}
  }
- fun cancel() {loadingJob?.cancel();if(isLoaded || mutable.value.working) runCatching {NativeBridge.cancel()}}
- fun unloadAsync() {cancel();scope.launch {gate.withLock {runCatching {NativeBridge.unload()};mutable.value=mutable.value.copy(loaded=false);update("模型已卸载，内存已释放")}}}
- fun delete() {if(mutable.value.working)return;cancel();scope.launch {gate.withLock {runCatching{NativeBridge.unload()};model.delete();partial.delete();prefs.edit().remove("sha").remove("active").remove("active-spec").apply();mutable.value=ModelState();update("已移除本地模型文件")}}}
- fun close() {cancelSearch();pause.set(true);cancel();scope.launch {gate.withLock {runCatching {NativeBridge.unload()}};scope.cancel()}}
+ fun cancel() {loadingJob?.cancel();if(isLoaded || mutable.value.working) runCatching {backend.cancel()}}
+ fun unloadAsync() {cancel();scope.launch {gate.withLock {runCatching {backend.unload()};mutable.value=mutable.value.copy(loaded=false);update("模型已卸载，内存已释放")}}}
+ fun delete() {if(mutable.value.working)return;cancel();scope.launch {gate.withLock {runCatching{backend.unload()};model.delete();partial.delete();prefs.edit().remove("sha").remove("active").remove("active-spec").apply();mutable.value=ModelState();update("已移除本地模型文件")}}}
+ fun close() {cancelSearch();pause.set(true);cancel();scope.launch {gate.withLock {runCatching {backend.unload()}};scope.cancel()}}
  companion object {
   const val URL_MODEL="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf"
   const val SHA="74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
