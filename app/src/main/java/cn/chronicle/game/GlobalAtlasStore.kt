@@ -8,8 +8,8 @@ import java.io.InputStream
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 
-internal data class SavedGlobalAtlas(val atlas:GlobalAtlas,val hash:String,val campaign:GlobalCampaign?)
-internal class GlobalAtlasStore(private val context:Context,slot:Int) {
+internal data class SavedGlobalAtlas(val atlas:GlobalAtlas,val hash:String,val campaign:GlobalCampaign?,val powerFantasy:Boolean=false)
+internal class GlobalAtlasStore(private val context:Context,slot:Int,private val powerFantasy:Boolean=false) {
  private val root=File(context.filesDir,"global-atlas-$slot")
  private val pointer=AtomicFile(File(root,"active"))
  private fun read(input:InputStream,limit:Int):ByteArray=input.use{val out=ByteArrayOutputStream();val buf=ByteArray(8192);while(true){val n=it.read(buf);if(n<0)break;require(out.size()+n<=limit){"文件过大"};out.write(buf,0,n)};out.toByteArray()}
@@ -20,7 +20,7 @@ internal class GlobalAtlasStore(private val context:Context,slot:Int) {
   val bytes=read(input,16*1024*1024);val atlas=GlobalAtlasImport.parse(bytes);val hash=digest(bytes)
   val campaign=readCampaign(atlas,hash)
   write(AtomicFile(path(hash,".map")),bytes);write(pointer,hash.toByteArray())
-  return SavedGlobalAtlas(atlas,hash,campaign)
+  return SavedGlobalAtlas(atlas,hash,campaign,powerFantasy)
  }
  fun open():SavedGlobalAtlas? {
   val h=try{read(pointer.openRead(),64).toString(Charsets.UTF_8)}catch(e:java.io.FileNotFoundException){
@@ -30,12 +30,13 @@ internal class GlobalAtlasStore(private val context:Context,slot:Int) {
   val bytes=read(AtomicFile(path(h,".map")).openRead(),16*1024*1024)
   require(digest(bytes)==h){"本地地图完整性检查失败"}
   val atlas=GlobalAtlasImport.parse(bytes)
-  return SavedGlobalAtlas(atlas,h,readCampaign(atlas,h))
+  return SavedGlobalAtlas(atlas,h,readCampaign(atlas,h),powerFantasy)
  }
+ private val campaignSuffix get()=if(powerFantasy)".power.campaign.json" else ".campaign.json"
  private fun readCampaign(atlas:GlobalAtlas,hash:String):GlobalCampaign? {
-  val f=AtomicFile(path(hash,".campaign.json"))
+  val f=AtomicFile(path(hash,campaignSuffix))
   val bytes=try{read(f.openRead(),16*1024*1024)}catch(e:java.io.FileNotFoundException){return null}
-  return SaveJson.decodeFromString(GlobalCampaign.serializer(),bytes.toString(Charsets.UTF_8)).also{GlobalCampaignEngine.verify(atlas,it,hash)}
+  return SaveJson.decodeFromString(GlobalCampaign.serializer(),bytes.toString(Charsets.UTF_8)).also{GlobalCampaignEngine.verify(atlas,it,hash);require(it.powerFantasy==powerFantasy){"存档模式不匹配"}}
  }
- fun save(atlas:GlobalAtlas,hash:String,c:GlobalCampaign){GlobalCampaignEngine.verify(atlas,c,hash);write(AtomicFile(path(hash,".campaign.json")),SaveJson.encodeToString(GlobalCampaign.serializer(),c).toByteArray())}
+ fun save(atlas:GlobalAtlas,hash:String,c:GlobalCampaign){require(c.powerFantasy==powerFantasy){"不得覆盖其他模式存档"};GlobalCampaignEngine.verify(atlas,c,hash);write(AtomicFile(path(hash,campaignSuffix)),SaveJson.encodeToString(GlobalCampaign.serializer(),c).toByteArray())}
 }

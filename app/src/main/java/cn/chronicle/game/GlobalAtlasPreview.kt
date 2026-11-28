@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import cn.chronicle.core.*
 import kotlinx.coroutines.*
 
-@Composable internal fun GlobalAtlasPreview(atlas:GlobalAtlas,hash:String,initial:GlobalCampaign?,persist:suspend (GlobalCampaign)->Unit,onClose:()->Unit){
+@Composable internal fun GlobalAtlasPreview(atlas:GlobalAtlas,hash:String,initial:GlobalCampaign?,powerFantasy:Boolean=false,persist:suspend (GlobalCampaign)->Unit,onClose:()->Unit){
  val scope=rememberCoroutineScope();var campaign by remember(hash){mutableStateOf(initial)};var saving by remember(hash){mutableStateOf(false)};var failure by remember(hash){mutableStateOf("")}
  var era by remember(hash){mutableStateOf("古代")};var year by remember(hash){mutableStateOf("1000")};var newName by remember(hash){mutableStateOf("")}
  fun change(block:()->GlobalCampaign){if(saving)return;saving=true;scope.launch{try{val next=withContext(Dispatchers.Default){block()};persist(next);campaign=next;failure=""}catch(e:CancellationException){throw e}catch(e:Exception){failure=e.message?:"操作失败"}finally{saving=false}}}
@@ -36,20 +36,20 @@ import kotlinx.coroutines.*
  BackHandler {if(!saving){if(picked!=null)picked=null else onClose()}}
  var selected by remember(atlas){mutableStateOf("")}
  var query by remember(atlas){mutableStateOf("")}
- val regionOwner=remember(atlas){atlas.regions.associate{it.id to it.sourceOwner}}
- val index=remember(atlas){AtlasHitIndex(atlas)}
+ val regionOwner=remember(atlas,campaign?.regionOwners){GlobalCampaignEngine.owners(atlas,campaign)}
+ val index=remember(atlas,regionOwner){AtlasHitIndex(atlas,regionOwner)}
  val regions=remember(atlas){atlas.regions.associateBy{it.id}}
  val cities=remember(atlas){atlas.cities.associateBy{it.id}}
  val countries=remember(atlas){atlas.countries.associateBy{it.id}}
  fun owner(s:AtlasSelection):String?=when(s.kind){"country"->s.id;"region"->regionOwner[s.id];"city"->cities[s.id]?.regionId?.let{regionOwner[it]};else->null}
  fun select(s:AtlasSelection){picked=s;selected=owner(s).orEmpty()}
  fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
- val regionCounts=remember(atlas){atlas.regions.groupingBy{it.sourceOwner}.eachCount()}
- val cityCounts=remember(atlas){atlas.cities.mapNotNull{regionOwner[it.regionId]}.groupingBy{it}.eachCount()}
+ val regionCounts=remember(regionOwner){regionOwner.values.groupingBy{it}.eachCount()}
+ val cityCounts=remember(atlas,regionOwner){atlas.cities.mapNotNull{regionOwner[it.regionId]}.groupingBy{it}.eachCount()}
  val palette=listOf(Color(0xFF80B0A0),Color(0xFFDCAC77),Color(0xFF8BA9D9),Color(0xFFC5A2CE),Color(0xFFD6998B),Color(0xFFA7BC7B))
  val countryColors=remember(atlas){atlas.countries.mapIndexed{i,c->c.id to palette[i%palette.size]}.toMap()}
  Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("全球地图导入预览",style=MaterialTheme.typography.titleLarge);TextButton(onClick=onClose,enabled=!saving){Text("返回")}}
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(if(powerFantasy)"全球纪年 · 爽文模式"else"全球纪年 · 普通模式",style=MaterialTheme.typography.titleLarge);TextButton(onClick=onClose,enabled=!saving){Text("返回")}}
   Text("${atlas.countries.size} 国家 · ${atlas.regions.size} 区域 · ${atlas.cities.size} 城市 · ${atlas.waters.size} 水域")
   Text(if(atlas.countryLevel)"当前为国家级地图，尚未划分省份。原始现代国家名称不代表历史时期。"else"已存在独立区域。原始国界仅供剧本制作。",style=MaterialTheme.typography.bodySmall)
   Text("本国："+if(home.isBlank())"未选定"else countryName(home),style=MaterialTheme.typography.bodySmall)
@@ -66,7 +66,7 @@ import kotlinx.coroutines.*
     val nextPan=(pan-center)*factor+center+drag
     zoom=next;pan=Offset(nextPan.x.coerceIn(size.width*(1f-next),0f),nextPan.y.coerceIn(size.height*(1f-next),0f))
    }}
-   .pointerInput(atlas){detectTapGestures{pos->
+   .pointerInput(atlas,regionOwner){detectTapGestures{pos->
     if(size.width>0&&size.height>0){
      val lon=(pos.x-pan.x)/zoom/size.width*360.0-180.0
      val lat=90.0-(pos.y-pan.y)/zoom/size.height*180.0
@@ -78,7 +78,7 @@ import kotlinx.coroutines.*
    drawRect(Color(0xFFDAE8F0))
    fun xy(p:AtlasPoint)=Offset(((p.lon+180)/360*size.width*zoom).toFloat()+pan.x,((90-p.lat)/180*size.height*zoom).toFloat()+pan.y)
    for(region in atlas.regions){
-    val tint=when{region.sourceOwner==selected->Color(0xFFD05D44);region.sourceOwner==home->Color(0xFF3F8D75);else->countryColors[region.sourceOwner]?:Color.Gray}
+    val currentOwner=regionOwner[region.id];val tint=when{currentOwner==selected->Color(0xFFD05D44);currentOwner==home->Color(0xFF3F8D75);else->countryColors[currentOwner]?:Color.Gray}
     for(poly in region.polygons){
      val path=Path();path.fillType=PathFillType.EvenOdd
      for(ring in poly.rings){val first=xy(ring.first());path.moveTo(first.x,first.y);for(p in ring.drop(1)){val pos=xy(p);path.lineTo(pos.x,pos.y)};path.close()}
@@ -105,7 +105,8 @@ import kotlinx.coroutines.*
   val id=owner(s);val c=cities[s.id];val r=regions[s.id]
   AlertDialog(onDismissRequest={picked=null},title={Text((c?.name?:r?.sourceName?:countryName(id)).ifBlank{s.id})},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text(when{id==null->"归属待确认";home.isEmpty()->"未设玩家国家";id==home->"剧本本国";else->"剧本外国"})
-   Text("原图国家："+countryName(id))
+   Text("当前归属："+countryName(id))
+   if(r!=null&&regionOwner[r.id]!=r.sourceOwner)Text("原始地图归属："+(countries[r.sourceOwner]?.sourceName?:r.sourceOwner))
    if(c!=null){Text("坐标：${c.point.lon}, ${c.point.lat}");Text("区域："+(c.regionId?.let{regions[it]?.sourceName}?.ifBlank{c.regionId.orEmpty()}?:"待确认"))}
    if(id!=null){Text("${regionCounts[id]?:0} 区域 · ${cityCounts[id]?:0} 城市")
     val game=campaign
@@ -114,7 +115,7 @@ import kotlinx.coroutines.*
      else{
       Row(Modifier.horizontalScroll(rememberScrollState())){GlobalCampaignEngine.eras.forEach{e->FilterChip(era==e,{era=e},label={Text(e)})}}
       OutlinedTextField(year,{year=it.take(6)},label={Text("开局年份（公元前用负数）")},singleLine=true)
-      Button(onClick={change{GlobalCampaignEngine.create(atlas,hash,id,era,year.toInt(),hash.take(15).toLong(16))}},enabled=!saving&&year.toIntOrNull()?.let{it in -5000..3000}==true){Text("开启全球纪年")}
+      Button(onClick={change{GlobalCampaignEngine.create(atlas,hash,id,era,year.toInt(),hash.take(15).toLong(16),powerFantasy)}},enabled=!saving&&year.toIntOrNull()?.let{it in -5000..3000}==true){Text(if(powerFantasy)"开启爽文纪年"else"开启全球纪年")}
      }
     }else{
      val n=game.countries.getValue(id)
@@ -122,22 +123,30 @@ import kotlinx.coroutines.*
      if(id==game.home){
       if(c==null){
        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedButton(onClick={change{GlobalCampaignEngine.setTax(game,-2)}},enabled=!saving&&n.tax>5){Text("减税")};OutlinedButton(onClick={change{GlobalCampaignEngine.setTax(game,2)}},enabled=!saving&&n.tax<35){Text("增税")}}
+       if(game.powerFantasy){
+        Text("爽文特权 · 操作写入独立游戏史册",style=MaterialTheme.typography.titleSmall)
+        OutlinedButton(onClick={change{GlobalCampaignEngine.powerUp(game,"TREASURY")}},enabled=!saving){Text("国库补满")}
+        OutlinedButton(onClick={change{GlobalCampaignEngine.powerUp(game,"PROSPERITY")}},enabled=!saving){Text("稳定与繁荣满值")}
+        OutlinedButton(onClick={change{GlobalCampaignEngine.powerUp(game,"POPULATION")}},enabled=!saving){Text("全国人口翻倍")}
+        OutlinedButton(onClick={change{GlobalCampaignEngine.maxCities(atlas,game)}},enabled=!saving){Text("本国城市全部满级")}
+       }
        OutlinedTextField(newName,{newName=it.take(50)},label={Text("剧本国名")},singleLine=true)
        TextButton(onClick={change{GlobalCampaignEngine.renameHome(game,newName)}},enabled=!saving&&newName.isNotBlank()){Text("更改国名")}
       }else{
        val level=game.cities.getValue(c.id).development
        Text("城市发展 $level / 10")
-       Button(onClick={change{GlobalCampaignEngine.invest(atlas,game,c.id)}},enabled=!saving&&level<10&&n.treasury>=20L*level){Text("城市建设 · ${20L*level}")}
+       Button(onClick={change{GlobalCampaignEngine.invest(atlas,game,c.id)}},enabled=!saving&&level<10&&(game.powerFantasy||n.treasury>=20L*level)){Text(if(game.powerFantasy)"免费城市建设"else"城市建设 · ${20L*level}")}
       }
      }else{
       Text("与本国关系：${game.diplomacy[id]?:50}")
-      OutlinedButton(onClick={change{GlobalCampaignEngine.envoy(game,id)}},enabled=!saving&&game.countries.getValue(game.home).treasury>=15&&(game.diplomacy[id]?:50)<100){Text("派遣使臣 · 15")}
+      OutlinedButton(onClick={change{GlobalCampaignEngine.envoy(game,id)}},enabled=!saving&&(game.powerFantasy||game.countries.getValue(game.home).treasury>=15)&&(game.diplomacy[id]?:50)<100){Text(if(game.powerFantasy)"免费派遣使臣"else"派遣使臣 · 15")}
+      if(game.powerFantasy){OutlinedButton(onClick={change{GlobalCampaignEngine.maxRelation(game,id)}},enabled=!saving&&(game.diplomacy[id]?:50)<100){Text("外交关系满值")};val regionId=r?.id?:c?.regionId;if(regionId!=null)OutlinedButton(onClick={change{GlobalCampaignEngine.annexRegion(atlas,game,regionId)};selected=game.home},enabled=!saving){Text("接管所选领地（爽文）")}}
      }
     }
     if(s.kind!="country")TextButton(onClick={select(AtlasSelection("country",id))}){Text("打开所属国家")}
     OutlinedButton(onClick={selected=id;tab="城市";query="";picked=null}){Text("查看所属城市")}
    }
-   Text("全球纪年独立于原存档。现阶段支持财政、城市发展与双边关系；尚无全球战争、人物生涯及历史制度差异。",style=MaterialTheme.typography.bodySmall)
+   Text("全球纪年独立于原存档。现阶段支持财政、城市发展与双边关系；爽文领土接管为直接沙盒操作，尚非战争模拟；人物生涯及历史制度仍待接入。",style=MaterialTheme.typography.bodySmall)
    if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
   }},confirmButton={TextButton(onClick={picked=null}){Text("关闭")}})
  }
