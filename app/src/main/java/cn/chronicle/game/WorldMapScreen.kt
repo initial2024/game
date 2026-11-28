@@ -211,7 +211,7 @@ private fun denied()=WebResourceResponse("text/plain","UTF-8",403,"Blocked",mapO
         }else android.util.Log.w("ChronicleOrder","map military preview expired before showing")
        }
       }
-     }else if(picked.type=="place-select"&&MunicipalEngine.all(currentWorld).any {t->t.id==picked.placeId&&t.rank in listOf("府城","县城")}){gameVm.openCity(picked.placeId);selection=null}else selection=picked
+     }else if(picked.type=="place-select"&&MapOrders.target(currentWorld,picked.type,picked.placeId).polity=="nation"&&MunicipalEngine.all(currentWorld).any {t->t.id==picked.placeId&&t.rank in listOf("府城","县城")}){gameVm.openCity(picked.placeId);selection=null}else selection=picked
     }.onFailure {android.util.Log.w("ChronicleMap","Selection validation failed",it);error=it.message?:"已拒绝无效地图选择。"}},{isImport->if(isImport)import.launch(arrayOf("application/json","text/plain"))else controller?.export {text->exportData=text;export.launch("chronicle-map.json")}})
     owned=c;controller=c;activity?.mapController=c;MapWebController.created();web
    },modifier=Modifier.weight(1f).fillMaxWidth().testTag("world-map-web"),update={owned?.update(world,slot)})
@@ -258,22 +258,40 @@ private fun denied()=WebResourceResponse("text/plain","UTF-8",403,"Blocked",mapO
   val target=runCatching {MapOrders.target(world,picked.type,selectedId)}.getOrNull()
   val foreign=target?.neighbor
   var foreignTab by remember(selectedId){mutableStateOf("外交")}
+  var homeTab by remember(selectedId){mutableStateOf("国情")}
   var orderError by remember(selectedId){mutableStateOf("")}
   var newName by remember(picked.placeId){mutableStateOf(place?.name?:"")}
   AlertDialog(onDismissRequest={selection=null},title={Text(place?.name?:territory?.name?:polity?.name?:"地图选择")},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
    Text("ID：${picked.placeId.ifEmpty {picked.territoryId.ifEmpty {picked.polityId}}}",style=MaterialTheme.typography.labelSmall)
    if(orderError.isNotBlank())Text(orderError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-   if(polity?.id=="nation"){Text("国库${world.nation.treasury}万两 · 债务${world.nation.debt}万两");Text("人口${world.nation.population} · 民心${world.nation.morale} · 稳定${world.nation.stability}")}
+   if(polity?.id=="nation"){
+    Text("国库${world.nation.treasury}万两 · 债务${world.nation.debt}万两")
+    Text("人口${world.nation.population} · 民心${world.nation.morale} · 稳定${world.nation.stability}")
+    val tabs=listOf("国情","府县","财政","军政","朝廷")
+    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){tabs.forEach{tab->FilterChip(homeTab==tab,{homeTab=tab},label={Text(tab)})}}
+    when(homeTab){
+     "府县"->world.regions.forEach{r->OutlinedButton(onClick={selection=null;onRegion(r.id)},modifier=Modifier.fillMaxWidth()){Text("${r.name} · 人口${r.population} · 治安${r.security}")}}
+     "财政"->if(ChronicleEngine.unlocked(world,"财政")){
+      Text("税率${world.nation.tax}% · 年收入${world.nation.income} · 支出${world.nation.expense}")
+      listOf("TAX_DOWN","TAX_UP","REPAY","RELIEF").forEach{type->val c=Command(type);val problem=Rules.validate(world,c);OutlinedButton(onClick={selection=null;onAction(c)},enabled=problem==null&&!world.ended,modifier=Modifier.fillMaxWidth()){Text(EraRules.label(c,world.setting))};if(problem!=null)Text(problem,style=MaterialTheme.typography.labelSmall)}
+     }else Text("按当前剧情进度尚未开放财政。")
+     "军政"->if(ChronicleEngine.unlocked(world,"军政")){
+      CrownEngine.units(world).forEach{u->OutlinedButton(onClick={mapArmy=u.id;selection=null},enabled=!world.ended,modifier=Modifier.fillMaxWidth()){Text("${u.name} · ${u.soldiers}人 · 选择调兵")}}
+     }else Text("按当前剧情进度尚未开放军政。")
+     "朝廷"->{Text("君主：${world.ruler} · ${world.date}");world.people.filter{it.alive&&it.id in 0..5}.forEach{person->TextButton(onClick={selection=null;gameVm.openChat(person.id)}){Text("${person.name} · ${person.role} · 交谈")}}}
+     else->{Text("农业${world.nation.agriculture} · 商业${world.nation.commerce} · 行政${world.nation.administration} · 腐败${world.nation.corruption}");Text("通过府县、财政、军政、朝廷选择实际操作。")}
+    }
+   }
    if(territory!=null)Text("归属：${scene.polities.find {it.id==territory.polityId}?.name?:"无主"} · 状态：${territory.status}")
-   if(place!=null&&MunicipalEngine.all(world).any {it.id==picked.placeId})TextButton(onClick={gameVm.openCity(picked.placeId);selection=null}){Text("城市详情与建筑")}
+   if(place!=null&&target?.polity=="nation"&&MunicipalEngine.all(world).any {it.id==picked.placeId})TextButton(onClick={gameVm.openCity(picked.placeId);selection=null}){Text("城市详情与建筑")}
    if(place!=null)Text("状态：${scene.placeStates[picked.placeId]?.status?:"active"} · 归属：${scene.polities.find {it.id==place.polityId}?.name?:"未定"}")
-   if(region!=null&&region in 0..3){val r=world.regions[region];Text("${r.name} · 人口${r.population} · 治安${r.security} · 腐败${r.corruption}");Text("地方官：${world.people.find {it.id==r.official}?.name?:"暂缺"}")
+   if(target?.polity=="nation"&&region!=null&&region in world.regions.indices){val r=world.regions[region];Text("${r.name} · 人口${r.population} · 治安${r.security} · 腐败${r.corruption}");Text("地方官：${world.people.find {it.id==r.official}?.name?:"暂缺"}")
     TextButton(onClick={selection=null;onRegion(region)}){Text("地区治理、巡游与案卷")}
     if(place!=null){OutlinedTextField(value=newName,onValueChange={newName=it.take(16)},label={Text("城邑名称")},singleLine=true);TextButton(onClick={selection=null;onAction(Command("CITY_RENAME",region=region,target=picked.placeId,objective=newName))}){Text("申请更名 · 5万两")}}
     if(picked.placeId=="ruin-r0")OutlinedButton(onClick={selection=null;onAction(Command("CITY_RESTORE",region=0,target="ruin-r0"))}){Text("修复旧城 · 80万两 / 90日")}
     OutlinedButton(onClick={selection=null;onAction(Command("CITY_FOUND",region=region))}){Text("营建新邑 · 120万两 / 120日")}
    }
-   if(foreign!=null){val n=world.neighbors[foreign];Text("${n.name} · 邦交${n.relation} · 军力${n.strength}")
+   if(foreign!=null){val n=world.neighbors[foreign];if(place!=null)Text("外国城邑 · 可办理所属国外交与战线预览，不具备本国城市治理权限。",style=MaterialTheme.typography.bodySmall);Text("${n.name} · 邦交${n.relation} · 军力${n.strength}")
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()){listOf("外交","军务","人物").forEachIndexed {i,t->SegmentedButton(selected=foreignTab==t,onClick={foreignTab=t},shape=SegmentedButtonDefaults.itemShape(i,3)){Text(t)}}}
     when(foreignTab){
      "外交"->{Text("双边使团只影响所选国家；35万两/20日，关系+8，上限100。",style=MaterialTheme.typography.bodySmall);OutlinedButton(onClick={selection=null;onAction(MapOrders.diplomacy(target))}){Text("向${n.name}派使")};OutlinedButton(onClick={selection=null;onAction(Command("INTEL_SCOUT",region=foreign))}){Text("侦察该国 · 35万两 / 30日")}}

@@ -71,7 +71,7 @@ object GlobalAtlasImport {
   require(waters.map{it.id}.toSet().size==waters.size)
   return GlobalAtlas(countries,regions,cities,waters,preview.countryLevel)
  }
- private class IndexedPolygon(val id:String,val shape:AtlasPolygon){
+ internal class IndexedPolygon(val id:String,val shape:AtlasPolygon){
   private val outer=shape.rings.first()
   private val minX=outer.minOf{it.lon};private val maxX=outer.maxOf{it.lon}
   private val minY=outer.minOf{it.lat};private val maxY=outer.maxOf{it.lat}

@@ -47,6 +47,8 @@ private fun townSeedsForUi(w:World,t:Town)=AdministrativeEngine.seeds.firstOrNul
       Text(if(w.nation.income==0L)"年度税收份额：首季结算后显示"else"年度税收份额 ${MunicipalEngine.share(w,t,annual)} 万两（已计入国家财政）",style=MaterialTheme.typography.bodySmall)
       stats.forEach {(name,value)->Column{Row{Text(name,Modifier.weight(1f));Text(value.toString())};LinearProgressIndicator(progress={value/100f},modifier=Modifier.fillMaxWidth())}}
       Text("交通：${if(t.buildings.getValue("ROAD")>=2)"驿路已扩建"else"基础驿路"} · 常平仓容量 ${t.buildings.getValue("GRANARY")*20000} 石",style=MaterialTheme.typography.bodySmall)
+      if(ChronicleEngine.unlocked(w,"财政")){Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick={ask(Command("URBAN_AUDIT",region=t.region,target=t.id))},enabled=!w.ended){Text("审计")};OutlinedButton(onClick={ask(Command("URBAN_RELIEF",region=t.region,target=t.id))},enabled=!w.ended){Text("赈济")}}}
+      TextButton(onClick={tab="建筑"}){Text("查看建设")};TextButton(onClick={tab="官员"}){Text("查看地方官")};TextButton(onClick={tab="兵籍"}){Text("查看驻军")}
      }
      "建筑"->{FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("民生","经济","治理","资源","交通","农水").forEach {s->FilterChip(selected=s==category,onClick={category=s},label={Text(s)})}}
       t.work?.let {work->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){Text("在建：${MunicipalEngine.buildings.first {it.id==work.kind}.name}${work.level}级");Text("剩余${work.remainingDays}日 · 已拨款${work.paid}万两");Text("继续游戏时间后自动施工，未竣工前不提前生效。",style=MaterialTheme.typography.labelSmall)}}}
