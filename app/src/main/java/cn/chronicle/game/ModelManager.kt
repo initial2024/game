@@ -78,6 +78,11 @@ class ModelManager(private val app:Context) {
   val info=ActivityManager.MemoryInfo();(app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
   return ModelCatalog.recommend(info.availMem,info.totalMem,Runtime.getRuntime().availableProcessors(),Build.SUPPORTED_ABIS.any {it=="arm64-v8a"},BuildConfig.EXPERIMENTAL_ENGINE)
  }
+ fun mobileMoeResearchCandidates():List<Pair<MobileMoeCatalog.Candidate,Boolean>> {
+  val info=ActivityManager.MemoryInfo();(app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+  val arm64=Build.SUPPORTED_ABIS.any{it=="arm64-v8a"}
+  return MobileMoeCatalog.candidates.map{it to MobileMoeCatalog.eligibleForResearch(it,info.availMem,arm64,info.lowMemory)}
+ }
  fun deviceText():String {
   val info=ActivityManager.MemoryInfo();(app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
   return "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}\n总内存 ${info.totalMem/1048576} MiB · 可用 ${info.availMem/1048576} MiB · ${Runtime.getRuntime().availableProcessors()} CPU 线程"
@@ -305,6 +310,21 @@ class ModelManager(private val app:Context) {
       Text("推荐来自内存预算估算，不代表手机性能实测。GGUF 的架构与聊天模板须经实际加载验证。搜索不限制模型家族。",style=MaterialTheme.typography.bodySmall)
       Text(if(BuildConfig.EXPERIMENTAL_ENGINE)"实验引擎：Qwen3／Qwen3MoE／OLMoE 架构候选。MoE 内存按全部权重估算，非激活参数。"else"稳定引擎：Qwen3 1.7B 与新 MoE 尚待实验版本验收。",style=MaterialTheme.typography.bodySmall)
       ModelCatalog.available(BuildConfig.EXPERIMENTAL_ENGINE).forEach {spec->OutlinedButton(onClick={propose(spec)},enabled=!state.working&&!state.loaded,modifier=Modifier.fillMaxWidth()){Text("${spec.label} · ${spec.bytes/1048576} MiB")}}
+      var research by rememberSaveable{mutableStateOf(false)}
+      HorizontalDivider()
+      TextButton(onClick={research=!research}){Text(if(research)"收起 MobileMoE 研究候选"else"查看 MobileMoE 研究候选（3）")}
+      if(research){
+       Text("独立 ExecuTorch 后端待验收；PTE 不是 GGUF。官方标注英语，中文游戏效果未知。许可须由用户自行审阅与接受，不自动下载权重。",style=MaterialTheme.typography.bodySmall)
+       manager.mobileMoeResearchCandidates().forEach{(candidate,eligible)->
+        OutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+         Text(candidate.name,style=MaterialTheme.typography.titleSmall)
+         Text("总参数 ${candidate.totalMillions}M · 激活 ${candidate.activeMillions}M · PTE 约 ${candidate.programMb} MB")
+         Text("研究预算：约 ${candidate.suggestedFreeBytes/1048576} MiB 可用内存；"+if(eligible)"设备初步符合预算，尚不能运行"else"当前设备不满足初步预算",style=MaterialTheme.typography.bodySmall)
+         Text(MobileMoeCatalog.license,style=MaterialTheme.typography.labelSmall)
+         TextButton(onClick={runCatching{ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(candidate.url)))}.onFailure{vm.message("无法打开官方模型页面")}}){Text("查看官方模型与许可")}
+        }}
+       }
+      }
      }
      1->{if(hub.selected==null){
        OutlinedTextField(query,{query=it.take(120)},label={Text("Hugging Face 关键词 / 作者 / 模型名")},singleLine=true,modifier=Modifier.fillMaxWidth())
