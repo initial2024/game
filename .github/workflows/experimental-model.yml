@@ -7,6 +7,8 @@ on:
       - 'app/src/main/cpp/**'
       - 'app/src/main/java/cn/chronicle/game/LocalInferenceBackend.kt'
       - 'app/src/main/java/cn/chronicle/game/ModelManager.kt'
+      - 'app/src/main/java/cn/chronicle/game/ModelInstallDialog.kt'
+      - 'core/src/main/kotlin/cn/chronicle/core/ModelCatalog.kt'
       - 'app/src/androidTest/java/cn/chronicle/game/Experimental*Test.kt'
       - 'core/src/main/kotlin/cn/chronicle/core/GgufPreflight.kt'
       - 'scripts/run-device-tests.sh'
@@ -103,11 +105,11 @@ jobs:
             ${{ runner.temp }}/moe-manifest.json
             ${{ runner.temp }}/model-gate.txt
             core/build/test-results
-      - name: Check independent Dense acceptance
+      - name: Check joint Dense and MoE acceptance
         id: dense_gate
         if: always()
         run: |
-          if test -f "$RUNNER_TEMP/model-gate.txt" && grep -qx dense_status=0 "$RUNNER_TEMP/model-gate.txt"; then
+          if test -f "$RUNNER_TEMP/model-gate.txt" && grep -qx dense_status=0 "$RUNNER_TEMP/model-gate.txt" && grep -qx moe_status=0 "$RUNNER_TEMP/model-gate.txt"; then
             echo "passed=true" >> "$GITHUB_OUTPUT"
           else
             echo "passed=false" >> "$GITHUB_OUTPUT"

@@ -40,4 +40,37 @@ class ExperimentalMoeTest {
    assertTrue(NativeBridge.generate(prompt,16,180000).isNotEmpty())
   }finally{NativeBridge.unload()}
  }
+ @Test fun actualMoeThroughInstalledModelManager(){
+  assertTrue(BuildConfig.EXPERIMENTAL_ENGINE)
+  val base=InstrumentationRegistry.getInstrumentation().targetContext
+  val root=File(base.cacheDir,"moe-manager-test").apply{deleteRecursively();mkdirs()}
+  val context=object:android.content.ContextWrapper(base){
+   override fun getFilesDir()=root
+   override fun getSharedPreferences(name:String,mode:Int)=base.getSharedPreferences("moe-manager-test-"+name,mode)
+  }
+  val spec=cn.chronicle.core.ModelCatalog.moeCandidate
+  val source=File(base.getExternalFilesDir(null),"moe.gguf")
+  val manager=ModelManager(context)
+  try{
+   val staged=File(root,"models/import.part");source.copyTo(staged,overwrite=true)
+   assertEquals(spec.bytes,staged.length());assertEquals(spec.sha256,ModelManager.hash(staged))
+   ModelInstallStore.install(context,staged,spec.sha256,spec.label,spec)
+   manager.refreshInstalled();manager.contextLimit=512;manager.threads=2
+   assertEquals(spec,manager.installedDownload())
+   kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO){
+    manager.ensureLoadedForChat()
+    assertTrue(manager.isLoaded)
+    val card=cn.chronicle.core.GlobalRoleCard("a","史官","架空古代，青川国，史官名陈明。",name="陈明")
+    val first=manager.globalChat(card,"请简短自我介绍")
+    assertTrue(first.isNotBlank())
+    val history=listOf(cn.chronicle.core.GlobalChatTurn(1000,"请简短自我介绍",first,"本地AI"))
+    val second=manager.globalChat(card.copy(history=history),"刚才你介绍的身份是什么？")
+    assertTrue(second.isNotBlank())
+    println("EXPERIMENTAL_MOE_APP_MANAGER_INSTALL_LOAD_CHAT=true rounds=2")
+   }
+  }finally{
+   NativeBridge.unload();manager.close();root.deleteRecursively();base.deleteSharedPreferences("moe-manager-test-inference")
+  }
+ }
+
 }

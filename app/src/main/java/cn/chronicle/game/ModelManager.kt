@@ -400,31 +400,10 @@ class ModelManager(private val app:Context) {
    Row{TextButton(onClick={manager.load()},enabled=state.exists&&!state.working&&!state.loaded){Text("加载已安装")};TextButton(onClick={vm.cancelAi();manager.unloadAsync()},enabled=state.loaded){Text("卸载内存")};TextButton(onClick={manager.delete()},enabled=!state.working){Text("移除文件")}}
   }}
  }
- install?.let {spec->
-  androidx.compose.ui.window.Dialog(onDismissRequest={install=null},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
-   Surface(Modifier.fillMaxSize().imePadding()){
-    Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("安装模型",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge);TextButton(onClick={install=null}){Text("取消")}}
-     Text(spec.label,style=MaterialTheme.typography.titleMedium)
-     Text("${spec.bytes/1048576} MiB · ${spec.license}")
-     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){
-      Text("选择下载源")
-      ModelTransfer.sources.forEach{(id,label)->Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-       val available=ModelSourcePolicy.supports(spec,id)
-       RadioButton(source==id,{source=id},enabled=available)
-       TextButton(onClick={source=id},enabled=available){Text(label)}
-      }}
-      Text("固定 SHA-256 校验；失败不安装，不更改游戏存档。")
-      if(state.loaded)Text("确认后卸载旧模型，校验成功前保留旧文件。")
-      TextButton(onClick={runCatching{ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/${spec.repo}")))}}){Text("查看仓库与许可")}
-     }
-     HorizontalDivider()
-     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Checkbox(accepted,{accepted=it},modifier=Modifier.testTag("model-install-consent"));TextButton(onClick={accepted=!accepted},modifier=Modifier.weight(1f)){Text("我已核对许可并同意下载")}}
-     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Checkbox(autoLoad,{autoLoad=it});Text("安装后自动加载")}
-     Text(if(!accepted)"请勾选许可确认"else if(state.working)"另一项模型操作正在进行"else"已就绪，可以下载",style=MaterialTheme.typography.labelSmall)
-     Button(onClick={manager.downloadSource=ModelSourcePolicy.select(spec,source);vm.cancelAi();manager.replaceDownload(spec,autoLoad);install=null},enabled=accepted&&!state.working&&ModelSourcePolicy.supports(spec,source),modifier=Modifier.fillMaxWidth().testTag("model-install-confirm")){Text("下载并安装")}
-    }
-   }
-  }
+ install?.let{spec->
+  ModelInstallDialog(spec,state,source,{source=it},accepted,{accepted=it},autoLoad,{autoLoad=it},
+   onLicense={runCatching{ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/${spec.repo}")))}},
+   onConfirm={manager.downloadSource=ModelSourcePolicy.select(spec,source);vm.cancelAi();manager.replaceDownload(spec,autoLoad);install=null},
+   onClose={install=null})
  }
 }

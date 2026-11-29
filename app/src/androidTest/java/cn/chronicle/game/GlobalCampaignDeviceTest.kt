@@ -367,4 +367,28 @@ class GlobalCampaignDeviceTest {
   }finally{root.deleteRecursively()}
  }
 
+ @Test fun modelConsentVisibleAndRequiredBeforeConfirm(){
+  val confirmed=java.util.concurrent.atomic.AtomicInteger()
+  compose.setContent{MaterialTheme{
+   var consent by androidx.compose.runtime.remember{androidx.compose.runtime.mutableStateOf(false)}
+   var source by androidx.compose.runtime.remember{androidx.compose.runtime.mutableStateOf("auto")}
+   var auto by androidx.compose.runtime.remember{androidx.compose.runtime.mutableStateOf(true)}
+   ModelInstallDialog(ModelCatalog.builtIn.first(),ModelState(),source,{source=it},consent,{consent=it},auto,{auto=it},{},{confirmed.incrementAndGet()},{})
+  }}
+  compose.onNodeWithTag("model-install-confirm").assertIsDisplayed().assertIsNotEnabled()
+  compose.onNodeWithTag("model-install-consent").assertIsDisplayed().performClick()
+  compose.onNodeWithTag("model-install-confirm").assertIsEnabled()
+  compose.onNodeWithTag("model-install-autoload").assertIsDisplayed().performClick()
+  assertEquals(0,confirmed.get())
+  compose.onNodeWithTag("model-install-confirm").performClick()
+  assertEquals(1,confirmed.get())
+ }
+ @Test fun unsupportedMoeSourceIsDisabled(){
+  compose.setContent{MaterialTheme{
+   ModelInstallDialog(ModelCatalog.moeCandidate,ModelState(),"auto",{},true,{},true,{},{},{},{})
+  }}
+  compose.onNodeWithTag("model-install-source-modelscope").assertIsNotEnabled()
+  if(!BuildConfig.EXPERIMENTAL_ENGINE)compose.onNodeWithTag("model-install-confirm").assertIsNotEnabled()
+ }
+
 }
