@@ -27,7 +27,18 @@ class ReleaseSmokeTest {
  private val ins get()=InstrumentationRegistry.getInstrumentation()
  private val ctx get()=ins.targetContext
  private val device get()=UiDevice.getInstance(ins)
- internal fun until(timeout:Long=20000,test:()->Boolean){val end=android.os.SystemClock.uptimeMillis()+timeout;while(android.os.SystemClock.uptimeMillis()<end){if(runCatching(test).getOrDefault(false))return;android.os.SystemClock.sleep(150)};error("Release condition timed out")}
+ internal fun until(timeout:Long=20000,stage:String="condition",test:()->Boolean){
+  val end=android.os.SystemClock.uptimeMillis()+timeout
+  var lastFailure:Throwable?=null
+  while(android.os.SystemClock.uptimeMillis()<end){
+   if(recoverLauncherAnr("wait-$stage"))continue
+   try{if(test())return}catch(e:Exception){lastFailure=e}
+   android.os.SystemClock.sleep(150)
+  }
+  runCatching{device.dumpWindowHierarchy(File(ctx.getExternalFilesDir(null),"release-failure.xml"))}
+  println("RELEASE_WAIT_FAILURE stage=$stage package=${device.currentPackageName} cause=${lastFailure?.message}")
+  throw IllegalStateException("Release condition timed out: $stage",lastFailure)
+ }
  private fun recoverLauncherAnr(stage:String):Boolean{
   val popup=device.findObject(By.res("android","alertTitle").text("Quickstep isn't responding"))?:return false
   check(popup.applicationPackage=="android"){"Unexpected ANR dialog owner"}
@@ -139,10 +150,24 @@ class ReleaseSmokeTest {
    JSONObject(out.toString())
   }
  }
- private fun descendants(v:View):WebView? {if(v is WebView)return v;if(v is ViewGroup)for(i in 0 until v.childCount)descendants(v.getChildAt(i))?.let {return it};return null}
+ private fun descendants(v:View):List<WebView>{
+  if(v is WebView)return listOf(v)
+  return if(v is ViewGroup)(0 until v.childCount).flatMap{descendants(v.getChildAt(it))}else emptyList()
+ }
+ private fun currentMap():WebView{
+  val views=android.view.inspector.WindowInspector.getGlobalWindowViews().flatMap{descendants(it)}.distinct()
+  val maps=views.filter{it.isAttachedToWindow&&it.isShown&&it.width>0&&it.height>0&&it.url?.substringBefore('?')=="https://appassets.androidplatform.net/assets/maps/chronicle_world_map.html"}
+  check(maps.size==1){"Expected one visible map WebView; found ${maps.size} of ${views.size}"}
+  return maps.single()
+ }
+ internal fun openRegionalMap(){
+  click(By.res("nav-2"))
+  click(By.res("regional-open-map"))
+  until(45000,"regional-map-loaded"){scene().getJSONArray("groups").length()>100}
+ }
  internal fun js(code:String):String {
   val latch=CountDownLatch(1);var result="";var failure:Throwable?=null
-  ins.runOnMainSync {try{val web=android.view.inspector.WindowInspector.getGlobalWindowViews().firstNotNullOfOrNull {descendants(it)}?:error("No WebView");web.evaluateJavascript(code){result=it;latch.countDown()}}catch(e:Throwable){failure=e;latch.countDown()}}
+  ins.runOnMainSync {try{val web=currentMap();web.evaluateJavascript(code){result=it;latch.countDown()}}catch(e:Throwable){failure=e;latch.countDown()}}
   assertTrue(latch.await(15,TimeUnit.SECONDS));failure?.let {throw it};return result
  }
  internal fun scene()=JSONObject(JSONTokener(js("JSON.stringify(ChronicleMap.exportScenario())")).nextValue() as String)
@@ -158,8 +183,7 @@ class ReleaseSmokeTest {
   click("开启纪年");click("地区剧本");click("建立国家");until {world().getJSONObject("chronicle").getBoolean("enabled")}
   assertTrue(world().getJSONObject("sovereign").getJSONObject("guard").getInt("allocated")>0)
   screenshot("release-new-game")
-  click("世界");click("打开世界舆图")
-  until {runCatching {scene().getJSONArray("groups").length()>100}.getOrDefault(false)}
+  openRegionalMap()
   val map=scene();assertEquals(171,(0 until map.getJSONArray("groups").length()).count {map.getJSONArray("groups").getJSONObject(it).optString("rank")=="县"})
   js("document.querySelector('#search').click();true")
   until {js("!!document.querySelector('input[type=search]')")=="true"}
@@ -175,8 +199,8 @@ class ReleaseSmokeTest {
   until {scene().getJSONObject("places").getJSONObject("county-jingji-01").getString("name")=="长安新县"}
   screenshot("release-map-saved-city")
   // Stay in the map; never visit the model center or manually load the model.
-  click("返回地区列表");click("打开世界舆图")
-  until {runCatching {scene().getJSONObject("places").getJSONObject("county-jingji-01").getString("name")=="长安新县"}.getOrDefault(false)}
+  click("返回地区列表");click(By.res("regional-open-map"))
+  until(45000,"reopened-map-city"){scene().getJSONObject("places").getJSONObject("county-jingji-01").getString("name")=="长安新县"}
   js("document.querySelector('#search').click();true");until {js("!!document.querySelector('input[type=search]')")=="true"}
   js("(function(){const e=document.querySelector('input[type=search]');e.value='长安新县';e.dispatchEvent(new Event('input',{bubbles:true}));return true})()")
   until {js("!!document.querySelector('#panel button.listing[title=\"county-jingji-01\"]')")=="true"}
@@ -197,7 +221,7 @@ class ReleaseRestoreTest {
   val h=ReleaseSmokeTest();val ctx=InstrumentationRegistry.getInstrumentation().targetContext
   val towns=h.world().getJSONArray("towns");assertTrue((0 until towns.length()).any {towns.getJSONObject(it).optString("name")=="长安新县"})
   println(UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).executeShellCommand("am start -W -n cn.chronicle.shanhe/cn.chronicle.game.MainActivity"))
-  h.click("世界");h.click("打开世界舆图")
+  h.openRegionalMap()
   h.until {h.scene().getJSONObject("places").getJSONObject("county-jingji-01").getString("name")=="长安新县"}
   h.screenshot("release-restarted-map")
   println("RELEASE_FULL_PROCESS_RESTART_MAP_PERSISTENCE=true")

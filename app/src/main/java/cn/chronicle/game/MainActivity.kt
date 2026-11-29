@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -94,7 +95,7 @@ class MainActivity:ComponentActivity() {
    LaunchedEffect(planState.value) {android.util.Log.i("ChronicleOrder","confirmation effect present=${planState.value!=null} identity=${System.identityHashCode(planState)} slot=${ui.slot}");if(planState.value!=null)android.util.Log.i("ChronicleOrder","native confirmation composed commands=${planState.value!!.commands.map {it.type}} slot=${ui.slot}") }
    val pageState=rememberSaveableStateHolder()
    if(globalMode&&ui.ready){GlobalLaunchScreen(vm,onClose={leaveGlobal()})}else{
-   Scaffold(bottomBar={
+   Scaffold(modifier=Modifier.semantics{testTagsAsResourceId=true},bottomBar={
     if(ui.world!=null)NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp) { listOf(4 to ("地图" to Icons.Outlined.Map),0 to ("剧情" to Icons.Outlined.AutoStories),1 to ("朝政" to Icons.Outlined.AccountBalance),2 to ("世界" to Icons.Outlined.Public),3 to ("档案" to Icons.Outlined.Inventory2)).forEach { (i,pair) -> val (s,icon)=pair; NavigationBarItem(modifier=Modifier.testTag("nav-$i"),selected=tab==i,onClick={focus.clearFocus();keyboard?.hide();tab=i},icon={Icon(icon,s)},label={Text(s)},enabled=ui.ready&&ui.world!=null&&!ui.busy) } }
    }) { padding ->
     Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
