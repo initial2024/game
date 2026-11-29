@@ -51,7 +51,7 @@ jobs:
           git -C "$RUNNER_TEMP/chronicle-llama" diff -- src/llama-model.cpp
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
       - name: Build actual minified candidate (development signing only)
-        run: ./gradlew "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" -Pchronicle.testRelease=true :core:test :app:assembleRelease :app:assembleReleaseAndroidTest --stacktrace
+        run: bash scripts/gradle-network-retry.sh "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" -Pchronicle.testRelease=true :core:test :app:assembleRelease :app:assembleReleaseAndroidTest --stacktrace
       - name: Stage immutable model
         env:
           MODEL: ${{ matrix.model }}

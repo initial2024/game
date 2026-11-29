@@ -47,7 +47,7 @@ jobs:
           git -C "$RUNNER_TEMP/chronicle-llama" diff --check
           git -C "$RUNNER_TEMP/chronicle-llama" diff -- src/llama-model.cpp
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
-      - run: ./gradlew "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" :core:test :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+      - run: bash scripts/gradle-network-retry.sh "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" :core:test :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
       - name: Download pinned actual models
         run: |
           curl -fL --retry 2 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf -o "$RUNNER_TEMP/baseline.gguf"
