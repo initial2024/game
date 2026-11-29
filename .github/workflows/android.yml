@@ -57,7 +57,9 @@ jobs:
         run: bash scripts/check-android-suites.sh
       - run: bash scripts/gradle-network-retry.sh "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" :core:test :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace
       - name: Audit candidate ARM64 native libraries
-        run: python3 scripts/audit-arm64-apk.py app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
+        run: |
+          python3 scripts/test-audit-arm64-apk.py
+          python3 scripts/audit-arm64-apk.py app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

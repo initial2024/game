@@ -8,7 +8,10 @@ if [[ $# != 5 ]]; then echo 'Usage: bash scripts/test-mobilemoe-private.sh RUNNE
 runner="$1"; model="$2"; tokenizer="$3"; prompt="$4"; report="$5"
 for f in "$runner" "$model" "$tokenizer" "$prompt"; do test -s "$f"; done
 [[ "${MOBILEMOE_RESEARCH_LICENSE_ACCEPTED:-}" == yes ]] || { echo 'Confirm permitted research use and official license before running.' >&2; exit 2; }
+: "${ANDROID_SERIAL:?Explicitly select a private research device using ANDROID_SERIAL}"
+[[ "$(adb get-state | tr -d '\r')" == device ]] || { echo 'Selected device unavailable.' >&2; exit 2; }
 [[ "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" == arm64-v8a ]] || { echo 'ARM64 device required.' >&2; exit 2; }
+[[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" != 1 && "$(adb shell getprop ro.boot.qemu | tr -d '\r')" != 1 ]] || { echo 'Physical research device required.' >&2; exit 2; }
 python3 "$SCRIPT_DIR/mobilemoe-elf-audit.py" "$runner" >/dev/null
 [[ "$(wc -c < "$prompt")" -le 16384 ]] || { echo 'Prompt too large.' >&2; exit 2; }
 mkdir "$report" # refuse existing report dirs; no stale evidence
@@ -23,6 +26,11 @@ bytes=$(wc -c < "$model")
 avail_kib=$(awk '/^MemAvailable:/{print $2; exit}' "$report/memory-before.txt")
 [[ "$avail_kib" =~ ^[0-9]+$ ]]
 (( avail_kib*1024 >= bytes+1073741824 )) || { echo 'Full PTE + 1 GiB research memory budget not met.' >&2; exit 2; }
+adb shell df -k /data/local/tmp > "$report/device-storage.txt"
+free_kib=$(awk 'NR>1 && $4 ~ /^[0-9]+$/ {v=$4} END {print v}' "$report/device-storage.txt")
+[[ "$free_kib" =~ ^[0-9]+$ ]] || { echo 'Unable to determine device free storage.' >&2; exit 2; }
+staging_bytes=$((bytes+$(wc -c < "$runner")+$(wc -c < "$tokenizer")+$(wc -c < "$prompt")+268435456))
+(( free_kib*1024 >= staging_bytes )) || { echo 'Private staging space insufficient.' >&2; exit 2; }
 sha256sum "$runner" "$model" "$tokenizer" "$prompt" > "$report/local-input-sha256.txt"
 readelf -d "$runner" > "$report/elf-dependencies.txt"
 remote="/data/local/tmp/chronicle-mobilemoe-$(date +%s)-$$"

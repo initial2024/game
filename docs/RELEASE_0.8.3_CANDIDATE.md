@@ -3,7 +3,7 @@
 - Application ID cn.chronicle.shanhe; versionCode 16; versionName 0.8.3.
 - Preserve signing certificate fd1025cdc4d99c82720d6af49812d6b0491c5be03305a086608d97f0615fa768.
 - Preserve 0.8.2 files in apk-preview. No release marker in this preparation commit.
-- Candidate uses the bundled stable GGUF backend unless a separately verified engine promotion is made.
+- Since 6002d9c4, regular CI, optimized CI and the blocked signing path prepare the same pinned patched Qwen3/MoE candidate. This is not yet production promotion.
 
 ## Evidence as of baseline 666b407a
 
@@ -29,3 +29,9 @@ The separate optimized model workflow verifies the pinned patched candidate with
 ## 4b259e85 optimized acceptance checkpoint
 
 Run 46261133163 completed successfully for all three independent variants (baseline, dense, moe). Each raw log contains the fixed digest, first-send real local-model response/database marker and process-restart map persistence marker. This is minified x86_64 emulator evidence for that SHA only, not proof of ARM64 execution, actual in-app network transfer, or production signing. c0173ba8 adds a real foreground-download test. The ec874fa4 campaign-storage failure compared independently generated ZIPs with implicit timestamps; deterministic fixture timestamps and a repeat-import campaign persistence assertion address the test defect without weakening raw-byte map identity.
+
+## ARM64 readiness (read-only)
+
+Use `ANDROID_SERIAL=<dedicated-device-serial> bash scripts/check-arm64-readiness.sh baseline|dense|moe` with an explicitly selected device. It checks physical-device indicators, ABI, Android API, page size, free memory and storage against a conservative estimate; it never installs, clears, uninstalls, or changes settings. The presence of the game is reported, not altered. A readiness pass is not native execution, final APK acceptance or authorization to replace player data. Use a separately authorized clean device for actual release instrumentation; do not run the destructive emulator suites on a player phone.
+
+Static APK auditor tests exercise synthetic ELF and ZIP cases and are not physical execution evidence. All release gates remain blocked.
