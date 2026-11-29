@@ -69,7 +69,9 @@ class ExperimentalMoeTest {
     println("EXPERIMENTAL_MOE_APP_MANAGER_INSTALL_LOAD_CHAT=true rounds=2")
    }
   }finally{
-   NativeBridge.unload();manager.close();root.deleteRecursively();base.deleteSharedPreferences("moe-manager-test-inference")
+   kotlinx.coroutines.runBlocking{manager.close().join()}
+   assertFalse(manager.isLoaded)
+   root.deleteRecursively();base.deleteSharedPreferences("moe-manager-test-inference")
   }
  }
 

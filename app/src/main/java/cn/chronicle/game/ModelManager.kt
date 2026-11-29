@@ -52,8 +52,18 @@ data class HubState(val query:String="",val sort:String="downloads",val ggufOnly
 data class ModelState(val status:String="未加载模型 · 使用规则叙事",val progress:Float=0f,val working:Boolean=false,val loaded:Boolean=false,val exists:Boolean=false,val paused:Boolean=false,val loading:Boolean=false)
 class ModelManager(private val app:Context) {
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
- private val gate=Mutex()
+ private val gate=nativeGate
  private val backend:LocalInferenceBackend=LlamaInferenceBackend
+ private val nativeToken=Any()
+ private val closed=AtomicBoolean(false)
+ private var closeJob:Job?=null
+ private fun claimNative(){synchronized(nativeOwnership){check(nativeOwner==null||nativeOwner===nativeToken){"另一模型会话正在释放或使用本地引擎"};nativeOwner=nativeToken}}
+ private fun cancelNative(){synchronized(nativeOwnership){if(nativeOwner===nativeToken)runCatching{backend.cancel()}}}
+ // Caller holds the process-wide gate. A stale manager must never unload another manager's session.
+ private fun unloadOwned(){
+  if(nativeOwner===nativeToken){backend.unload();synchronized(nativeOwnership){if(nativeOwner===nativeToken)nativeOwner=null}}
+  mutable.update{it.copy(loaded=false)}
+ }
  private val pause=AtomicBoolean(false)
  private val root=File(app.filesDir,"models").apply {mkdirs()}
  private val model=File(root,"active.gguf")
@@ -62,7 +72,7 @@ class ModelManager(private val app:Context) {
  private val recovery=runCatching{ModelInstallStore.recover(app)}
  private val mutable=MutableStateFlow(ModelState(status=recovery.exceptionOrNull()?.let{"模型恢复失败：${it.message}"}?:"未加载模型 · 使用规则叙事",exists=model.exists(),paused=partial.exists()))
  val state=mutable.asStateFlow()
- val isLoaded get()=mutable.value.loaded
+ val isLoaded get()=!closed.get()&&nativeOwner===nativeToken&&mutable.value.loaded
  /** Reconcile a GGUF added after ViewModel creation without starting inference. */
  fun refreshInstalled() {
   val existsNow=model.isFile
@@ -137,7 +147,7 @@ class ModelManager(private val app:Context) {
   scope.launch{
    try{
     gate.withLock{
-     backend.unload();mutable.value=mutable.value.copy(loaded=false)
+     unloadOwned()
      withContext(Dispatchers.Main.immediate){ModelTransfer.start(app,spec,selectedSource,autoLoad)}
     }
    }catch(e:CancellationException){throw e}catch(e:Exception){update("下载未启动：${e.message}")}
@@ -162,6 +172,7 @@ class ModelManager(private val app:Context) {
   scope.launch {try {loadInstalled()}catch(_:CancellationException){}catch(_:Exception){/* The shared loader retains the actionable error in state. */}}
  }
  suspend fun ensureLoadedForChat() {
+  check(!closed.get()){"模型会话已关闭"}
   if(isLoaded)return
   check(autoLoadOnChat){"已关闭发送时自动加载；可在模型设置开启，或手动加载"}
   check(!mutable.value.working||mutable.value.loading){"模型正在导入、下载或准备加载，请完成后再发送"}
@@ -169,6 +180,7 @@ class ModelManager(private val app:Context) {
  }
  private suspend fun loadInstalled()=gate.withLock {
   currentCoroutineContext().ensureActive()
+  check(!closed.get()){"模型会话已关闭"}
   if(isLoaded)return@withLock
   check(!ModelTransfer.state.value.working){"模型仍在下载，请完成安装后再发送"}
   val caller=currentCoroutineContext()
@@ -189,17 +201,17 @@ class ModelManager(private val app:Context) {
    val start=System.nanoTime();var loadedContext=ctx
    // JNI can block while mmap/context allocation runs. Keep cancellation asserted even
    // if it arrives just before native load resets its stop flag.
-   val watcher=scope.launch(Dispatchers.Default){while(isActive){if(!caller.isActive)runCatching{backend.cancel()};delay(25)}}
+   val watcher=scope.launch(Dispatchers.Default){while(isActive){if(!caller.isActive)cancelNative();delay(25)}}
    try {
     var last:Exception?=null;var loaded=false
     for(candidate in candidates){
-     caller.ensureActive();nativeStarted=true
+     caller.ensureActive();check(!closed.get()){"模型会话已关闭"};claimNative();nativeStarted=true
      update("正在加载 "+meta.architecture+" · 上下文 "+candidate,true)
      try{
       require(backend.load(model.path,threads.coerceAtMost(Runtime.getRuntime().availableProcessors().coerceAtLeast(1)),candidate)){"模型加载失败"}
       caller.ensureActive();loadedContext=candidate;loaded=true;break
      }catch(e:CancellationException){throw e}catch(e:Exception){
-      caller.ensureActive();runCatching{backend.unload()};last=e
+      caller.ensureActive();unloadOwned();last=e
       // Unsupported model failures do not become compatible with a smaller context.
       if(e.message?.contains("Context allocation failed")!=true)throw e
      }
@@ -208,7 +220,7 @@ class ModelManager(private val app:Context) {
    }finally {withContext(NonCancellable){watcher.cancelAndJoin()}}
    activeContext=loadedContext;activeModelBytes=meta.fileBytes;activeMoe=meta.moe;mutable.value=mutable.value.copy(loaded=true);update("已加载 · ${backend.id} · ${meta.architecture} · 上下文 $loadedContext · ${"%.1f".format((System.nanoTime()-start)/1e9)} 秒")
   }catch(e:Throwable){
-   if(nativeStarted)runCatching{backend.unload()}
+   if(nativeStarted)runCatching{unloadOwned()}
    mutable.value=mutable.value.copy(loaded=false)
    update(if(e is CancellationException)"加载已取消；模型文件与存档保留"else"加载失败：${e.message}；规则模式仍可游玩")
    throw e
@@ -234,7 +246,7 @@ class ModelManager(private val app:Context) {
   require(fits(prompt,tokens)){"本地AI上下文预算不足"}
   val timeout=InferencePolicy.deadlineMs(activeModelBytes,activeMoe,task)
   val watcher=scope.launch(Dispatchers.Default){
-   while(isActive){if(!caller.isActive)runCatching{backend.cancel()};delay(25)}
+   while(isActive){if(!caller.isActive)cancelNative();delay(25)}
   }
   try{
    caller.ensureActive()
@@ -302,11 +314,27 @@ class ModelManager(private val app:Context) {
   for(attempt in 0..1){try{return@withLock AiValidation.parse(runInference(prompt,160,InferencePolicy.Task.INTENT).toString(Charsets.UTF_8),w)}catch(e:CancellationException){throw e}catch(e:Exception){currentCoroutineContext().ensureActive();last=e;if(e.message?.contains("timed out",true)==true||e.message?.contains("cancelled",true)==true)break}}
   EraRules.parse(text,w).let {it.copy(description="模型输出未通过校验（${last?.message?.take(70)}），已退回规则解析。\n${it.description}",uncertain=true)}
  }
- fun cancel() {loadingJob?.cancel();if(isLoaded || mutable.value.working) runCatching {backend.cancel()}}
- fun unloadAsync() {cancel();scope.launch {gate.withLock {runCatching {backend.unload()};mutable.value=mutable.value.copy(loaded=false);update("模型已卸载，内存已释放")}}}
- fun delete() {if(mutable.value.working||ModelTransfer.state.value.working)return;update("正在移除模型",true);cancel();scope.launch {try{gate.withLock {backend.unload();mutable.value=mutable.value.copy(loaded=false);ModelInstallStore.recover(app);require(!model.exists()||model.delete()){"无法移除模型"};require(!partial.exists()||partial.delete()){"无法移除断点"};require(prefs.edit().remove("sha").remove("active").remove("active-spec").remove("pending").remove("pending-spec").commit()){"无法清理模型记录"};mutable.value=ModelState();update("已移除本地模型文件")}}catch(e:Exception){update("移除未完成：${e.message}")}}}
- fun close() {cancelSearch();pause.set(true);cancel();scope.launch {gate.withLock {runCatching {backend.unload()}};scope.cancel()}}
+ fun cancel() {loadingJob?.cancel();cancelNative()}
+ fun unloadAsync() {cancel();scope.launch {gate.withLock {try{unloadOwned();update("模型已卸载，内存已释放")}catch(e:Exception){update("模型卸载失败：${e.message}")}}}}
+ fun delete() {if(mutable.value.working||ModelTransfer.state.value.working)return;update("正在移除模型",true);cancel();scope.launch {try{gate.withLock {unloadOwned();ModelInstallStore.recover(app);require(!model.exists()||model.delete()){"无法移除模型"};require(!partial.exists()||partial.delete()){"无法移除断点"};require(prefs.edit().remove("sha").remove("active").remove("active-spec").remove("pending").remove("pending-spec").commit()){"无法清理模型记录"};mutable.value=ModelState();update("已移除本地模型文件")}}catch(e:Exception){update("移除未完成：${e.message}")}}}
+ @Synchronized fun close():Job {
+  closeJob?.let{return it}
+  closed.set(true);cancelSearch();pause.set(true);cancel()
+  val previous=scope.coroutineContext[Job]!!
+  previous.cancel()
+  // Independent cleanup survives cancellation of the manager's work scope.
+  return CoroutineScope(Dispatchers.IO).launch{
+   previous.join()
+   gate.withLock{
+    try{unloadOwned()}catch(e:Exception){android.util.Log.e("ChronicleModelLoader","Model cleanup failed",e)}
+    finally{mutable.update{it.copy(loaded=false,working=false,loading=false)}}
+   }
+  }.also{closeJob=it}
+ }
  companion object {
+  private val nativeGate=Mutex()
+  private val nativeOwnership=Any()
+  @Volatile private var nativeOwner:Any?=null
   const val URL_MODEL="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf"
   const val SHA="74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
   const val SIZE=491400032L

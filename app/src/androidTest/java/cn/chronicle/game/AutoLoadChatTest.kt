@@ -24,7 +24,7 @@ class AutoLoadChatTest {
    override fun getSharedPreferences(name:String,mode:Int)=base.getSharedPreferences("$id-$name",mode)
   }
   val manager=ModelManager(context)
-  try {block(manager,root,context)}finally{manager.close();root.deleteRecursively();base.deleteSharedPreferences("$id-inference")}
+  try {block(manager,root,context)}finally{runBlocking{withTimeout(10000){manager.close().join()}};root.deleteRecursively();base.deleteSharedPreferences("$id-inference")}
  }
  @Test fun staleDownloadCompletionCannotUnlockNewSession(){
   val previous=ModelTransfer.state.value
@@ -107,6 +107,16 @@ class AutoLoadChatTest {
   assertTrue(file.delete())
   manager.refreshInstalled()
   assertFalse(manager.state.value.exists)
+ }
+
+ @Test fun closedManagerCannotStartNewLoadAndCleanupIsIdempotent()=isolated {manager,_,_->
+  val first=manager.close()
+  assertSame(first,manager.close())
+  runBlocking{withTimeout(10000){first.join()}}
+  assertFalse(manager.isLoaded)
+  val error=runBlocking{runCatching{manager.ensureLoadedForChat()}.exceptionOrNull()}
+  assertTrue(error?.message.orEmpty().contains("模型会话已关闭"))
+  assertFalse(manager.state.value.working)
  }
 
 }
