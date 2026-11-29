@@ -9,6 +9,7 @@ done | LC_ALL=C sort > "$tmp/actual"
 cat > "$tmp/expected" <<'EXPECTED'
 cn.chronicle.game.AutoLoadChatTest
 cn.chronicle.game.CharacterFeatureTest
+cn.chronicle.game.CharacterRestartTest
 cn.chronicle.game.ChronicleClockUiTest
 cn.chronicle.game.ChronicleFeatureTest
 cn.chronicle.game.GlobalCampaignDeviceTest
@@ -22,4 +23,4 @@ if bash scripts/run-android-suite.sh invalid unused --list; then
   echo "Invalid suite was accepted" >&2
   exit 1
 fi
-echo "ANDROID_SUITE_PREFLIGHT_PASS 9 test invocations; all original classes preserved"
+echo "ANDROID_SUITE_PREFLIGHT_PASS 10 test invocations; all original classes preserved"

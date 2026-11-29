@@ -23,6 +23,7 @@ case "$suite" in
     run_test cn.chronicle.game.HubLiveTest huggingface true
     run_test cn.chronicle.game.AutoLoadChatTest auto-load
     run_test cn.chronicle.game.CharacterFeatureTest characters
+    run_test cn.chronicle.game.CharacterRestartTest characters-restart
     ;;
   campaign-storage)
     run_test cn.chronicle.game.GlobalCampaignDeviceTest global-campaign

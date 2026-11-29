@@ -65,6 +65,14 @@ class MainActivity:ComponentActivity() {
  val planState=remember(ui.slot) { mutableStateOf<Preview?>(null) }; var plan by planState; var expected by remember(ui.slot) { mutableLongStateOf(0) };var decreePerson by remember(ui.slot) {mutableStateOf<Int?>(null)};var decreeText by remember(ui.slot) {mutableStateOf("")};var planSlot by remember(ui.slot) {mutableIntStateOf(0)}
  LaunchedEffect(ui.world==null) { if(ui.world==null)planState.value=null }
 
+ SideEffect {
+  (ctx as? android.app.Activity)?.let { activity ->
+   androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView).apply {
+    isAppearanceLightStatusBars=theme==1
+    isAppearanceLightNavigationBars=theme==1
+   }
+  }
+ }
  MaterialTheme(colorScheme=ChronicleAppearance.scheme(theme),shapes=ChronicleAppearance.shapes) {
   val d=LocalDensity.current
   CompositionLocalProvider(LocalDensity provides Density(d.density,d.fontScale*scale),LocalWorldSetting provides (ui.world?.setting?:"工业初兴"),LocalGameWorld provides ui.world) {

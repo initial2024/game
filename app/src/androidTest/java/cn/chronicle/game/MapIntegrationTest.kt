@@ -160,12 +160,22 @@ class MapRestartTest {
   cleanLauncher();val vm=ViewModelProvider(compose.activity)[GameViewModel::class.java];compose.waitUntil(30000){vm.state.value.ready}
   val countyMarker=java.io.File(compose.activity.getExternalFilesDir(null),"county-checkpoint.json")
   assertTrue(countyMarker.exists());Store(compose.activity).use {store->assertEquals(2,store.load(JSONObject(countyMarker.readText()).getInt("slot"))!!.towns.first {it.id=="county-jingji-01"}.buildings["GRANARY"])}
-  Store(compose.activity).use {store->val canalSlot=compose.activity.getSharedPreferences("canal-checkpoint",0).getInt("slot",-1);val intelSlot=compose.activity.getSharedPreferences("intelligence-checkpoint",0).getInt("slot",-1);assertTrue(canalSlot>0&&intelSlot>0);val canal=store.load(canalSlot)!!;assertEquals(1,canal.canals.size);assertTrue(MapSnapshotMapper.scene(canal,canalSlot).routes.any {it.kind=="canal"});val intel=store.load(intelSlot)!!;assertTrue(intel.intelligence.organizations.isNotEmpty());assertTrue(intel.intelligence.reports.isNotEmpty());assertEquals("nation",MapSnapshotMapper.scene(intel,intelSlot).territories.first {it.id=="frontier-0"}.polityId)}
   val marker=JSONObject(java.io.File(compose.activity.getExternalFilesDir(null),"map-checkpoint.json").readText());assertEquals(marker.getInt("slot"),vm.state.value.slot);assertEquals(marker.getLong("revision"),vm.state.value.world!!.revision);assertTrue(vm.state.value.paused)
   assertEquals("澄江新城",vm.state.value.world!!.cartography!!.places["city-r0"]!!.name)
   compose.onNodeWithText("世界",useUnmergedTree=true).performClick();compose.onNodeWithText("打开世界舆图").performScrollTo().performClick();compose.waitUntil(30000){compose.activity.mapController?.let {it.readyRevision==vm.state.value.world!!.revision&&it.readySceneId=="game-slot-${vm.state.value.slot}"}==true}
   val latch=CountDownLatch(1);var raw="";compose.runOnUiThread {compose.activity.mapController!!.evaluateForTest("JSON.stringify(ChronicleMap.exportScenario())"){raw=it;latch.countDown()}};assertTrue(latch.await(15,TimeUnit.SECONDS));val scene=JSONObject(JSONTokener(raw).nextValue() as String)
   assertEquals("active",scene.getJSONObject("placeStates").getJSONObject("settlement-r0").getString("status"));assertEquals("澄江新城",scene.getJSONObject("places").getJSONObject("city-r0").getString("name"));captureMap("map-after-process-restart")
   println("MAP_PROCESS_RESTART_CONSISTENT=true revision=${vm.state.value.world!!.revision}")
+ }
+}
+
+/** CharacterFeatureTest creates these checkpoints on this same emulator; no cross-job state. */
+@RunWith(AndroidJUnit4::class)
+class CharacterRestartTest {
+ @get:Rule val compose=createAndroidComposeRule<MainActivity>()
+ @Test fun persistedCanalAndIntelligenceAfterActualProcessRestart(){
+  cleanLauncher();val vm=ViewModelProvider(compose.activity)[GameViewModel::class.java];compose.waitUntil(30000){vm.state.value.ready}
+  Store(compose.activity).use {store->val canalSlot=compose.activity.getSharedPreferences("canal-checkpoint",0).getInt("slot",-1);val intelSlot=compose.activity.getSharedPreferences("intelligence-checkpoint",0).getInt("slot",-1);assertTrue("Missing character-suite checkpoints: canal=$canalSlot intelligence=$intelSlot",canalSlot>0&&intelSlot>0);val canal=store.load(canalSlot)!!;assertEquals(1,canal.canals.size);assertTrue(MapSnapshotMapper.scene(canal,canalSlot).routes.any {it.kind=="canal"});val intel=store.load(intelSlot)!!;assertTrue(intel.intelligence.organizations.isNotEmpty());assertTrue(intel.intelligence.reports.isNotEmpty());assertEquals("nation",MapSnapshotMapper.scene(intel,intelSlot).territories.first {it.id=="frontier-0"}.polityId)}
+  println("CHARACTER_PROCESS_RESTART_CONSISTENT=true")
  }
 }

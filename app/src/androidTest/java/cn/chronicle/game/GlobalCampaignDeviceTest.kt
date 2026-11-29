@@ -43,7 +43,7 @@ class GlobalCampaignDeviceTest {
    assertEquals(c,normal.open()!!.campaign)
    assertEquals(fantasy,power.open()!!.campaign)
    assertTrue(runCatching{normal.save(atlas,hash,fantasy)}.isFailure)
-   compose.setContent {MaterialTheme{GlobalAtlasPreview(atlas,hash,c,false,{next->withContext(Dispatchers.IO){normal.save(atlas,hash,next)}},{error("No model installed")},{_,_->error("No model installed")},{})}}
+   compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){GlobalAtlasPreview(atlas,hash,c,false,{next->withContext(Dispatchers.IO){normal.save(atlas,hash,next)}},{error("No model installed")},{_,_->error("No model installed")},{})}}
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
    compose.onNodeWithTag("global-atlas-zoom-in").assertIsDisplayed().performClick()
    compose.onNodeWithTag("global-atlas-zoom-out").performClick()
