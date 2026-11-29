@@ -67,4 +67,5 @@ test "$status" -eq 0
 adb pull "$remote/response.txt" "$report/response.txt"
 adb pull "$remote/probe-stats.json" "$report/probe-stats.json"
 python3 "$SCRIPT_DIR/mobilemoe-evidence.py" "$report" "$prompt"
-# Probe pass is not a Chinese quality, memory peak or app integration pass.
+# Peak RSS covers the standalone runner only, not the Android game process.
+# Probe pass is not a Chinese quality or app integration pass.

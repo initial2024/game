@@ -28,6 +28,11 @@ def inspect(root, prompt, max_tokens=32):
         if type(value) is not int or value < 0:
             raise ValueError('invalid ' + key)
         return value
+    if integer(result, 'evidence_schema') != 2:
+        raise ValueError('unsupported evidence schema')
+    peak = integer(result, 'peak_rss_kib')
+    if not 0 < peak <= 128 * 1024 * 1024:
+        raise ValueError('invalid peak RSS')
     callbacks = integer(result, 'output_callbacks')
     generated = integer(stats, 'generated_tokens')
     prompt_tokens = integer(stats, 'prompt_tokens')
@@ -44,6 +49,8 @@ def inspect(root, prompt, max_tokens=32):
     if not answer or answer == prompt.read_text(encoding='utf-8').strip():
         raise ValueError('empty response or exact prompt echo')
     summary = {'probe_pass': True, 'quality_verified': False,
+               'evidence_schema': 2, 'runner_peak_rss_kib': peak,
+               'app_memory_verified': False,
                'output_callbacks': callbacks, 'reported_generated_tokens': generated,
                'prompt_tokens': prompt_tokens, 'load_ms': load_end-load_start,
                'first_token_ms': first-start, 'inference_ms': end-start,

@@ -14,4 +14,16 @@ for old, new in [
     if source.count(old) != 1:
         raise SystemExit('Pinned upstream source anchor changed; refuse patch')
     source = source.replace(old, new, 1)
+# Peak RSS is measured by the actual runner process, including weights, loading and generation.
+# Apply only after the original exact-anchor patch, not to arbitrary upstream revisions.
+for old, new in [
+    ("#include <sys/auxv.h>", "#include <sys/auxv.h>\n#include <sys/resource.h>"),
+    ("  bool capture_failed = false, stats_seen = false;", "  bool capture_failed = false, stats_seen = false;\n  std::string captured_stats;"),
+    ('      stats_seen = true;\n      stats_file << "{\\"output_callbacks\\":" << callback_count\n                 << ",\\"runner_stats\\":"\n                 << ::executorch::extension::llm::stats_to_json_string(stats)\n                 << "}\\n";', '      if (stats_seen) { capture_failed = true; return; }\n      stats_seen = true;\n      captured_stats = ::executorch::extension::llm::stats_to_json_string(stats);'),
+    ("    response.flush(); stats_file.flush();", '    struct rusage usage{};\n    if (getrusage(RUSAGE_SELF, &usage) != 0 || usage.ru_maxrss <= 0) {\n      ET_LOG(Error, "Unable to measure runner peak RSS");\n      return 1;\n    }\n    stats_file << "{\\"evidence_schema\\":2,\\"peak_rss_kib\\":" << usage.ru_maxrss\n               << ",\\"output_callbacks\\":" << callback_count\n               << ",\\"runner_stats\\":" << captured_stats << "}\\n";\n    response.flush(); stats_file.flush();'),
+]:
+    if source.count(old) != 1:
+        raise SystemExit('Peak RSS patch anchor changed; refuse patch')
+    source = source.replace(old, new, 1)
+
 path.write_text(source, encoding='utf-8')

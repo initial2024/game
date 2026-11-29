@@ -6,6 +6,8 @@ on:
       - '.github/workflows/mobilemoe-runner.yml'
       - 'scripts/build-mobilemoe-runner.sh'
       - 'scripts/patch-mobilemoe-probe.py'
+      - 'scripts/test-patch-mobilemoe-probe.py'
+      - 'scripts/test-mobilemoe-private.sh'
       - 'scripts/mobilemoe-evidence.py'
       - 'scripts/test-mobilemoe-evidence.py'
       - 'scripts/mobilemoe-elf-audit.py'
@@ -33,6 +35,8 @@ jobs:
       - name: Validate evidence parser
         run: |
           python scripts/test-mobilemoe-evidence.py
+          python scripts/test-patch-mobilemoe-probe.py
+          bash -n scripts/test-mobilemoe-private.sh
           python scripts/test-mobilemoe-device-check.py
       - name: Prepare pinned tools and source
         run: |
