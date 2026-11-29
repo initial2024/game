@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  fun change(auto:Boolean=false,block:()->GlobalCampaign){if(saving||mapLoading)return;if(!auto)playing=false;saving=true;val before=campaign;scope.launch{try{val next=withContext(Dispatchers.Default){block()};persist(next);campaign=next;failure="";if(auto&&before!=null&&GlobalClockPolicy.shouldPause(before,next))playing=false}catch(e:CancellationException){throw e}catch(e:Exception){playing=false;failure=e.message?:"操作失败"}finally{saving=false}}}
  var showSea by remember(hash){mutableStateOf(false)};var portA by remember(hash){mutableStateOf("")};var portB by remember(hash){mutableStateOf("")};var water by remember(hash){mutableStateOf("")};var narrative by remember(hash){mutableStateOf("")};var narrating by remember(hash){mutableStateOf(false)};var narrationJob by remember(hash){mutableStateOf<Job?>(null)};var showChronicle by remember(hash){mutableStateOf(false)};var showDevelopment by remember(hash){mutableStateOf(false)};var showUnits by remember(hash){mutableStateOf(false)};var showCivic by remember(hash){mutableStateOf(false)}
  var chatCountry by remember(hash){mutableStateOf<String?>(null)}
+ var chatSite by remember(hash){mutableStateOf<String?>(null)}
  var picked by remember(atlas){mutableStateOf<AtlasSelection?>(null)}
  var home by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
  var tab by remember(atlas){mutableStateOf("国家")}
@@ -428,7 +429,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
   }},confirmButton={TextButton(onClick={showSea=false},enabled=!saving){Text("关闭")}})
  }
- chatCountry?.let{id->campaign?.let{c->GlobalRoleChatDialog(c,id,localChat){chatCountry=null}}}
+ chatCountry?.let{id->campaign?.let{c->GlobalRoleChatDialog(c,id,localChat,chatSite,{card,q,a,source->
+  check(!saving&&!mapLoading){"存档正在保存"}
+  saving=true
+  try{val current=requireNotNull(campaign);val next=GlobalDialogue.append(current,card,q,a,source);persist(next);campaign=next;failure=""}finally{saving=false}
+ }){chatCountry=null;chatSite=null}}}
  picked?.let{s->
   val id=owner(s);val c=cities[s.id];val r=regions[s.id]
   AlertDialog(onDismissRequest={picked=null},title={Column{Text((c?.name?:r?.sourceName?:countryName(id)).ifBlank{s.id},maxLines=2,overflow=TextOverflow.Ellipsis);Text(if(id==home)"本国政务"else"地方与外交",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.secondary)}},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -445,7 +450,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
      val n=game.countries.getValue(id)
      game.dynamicCountries[id]?.let{founded->Text("新建国家 · ${founded.year}年${founded.month+1}月独立 · 原属 ${countryName(founded.parent)}",style=MaterialTheme.typography.bodySmall)}
      if(id in game.fallenStates)Text("亡国状态 · 财政与研究暂停，历史身份保留。",style=MaterialTheme.typography.bodySmall) else if((regionCounts[id]?:0)==0)Text("当前无归属领地；国家身份及既有记录保留。",style=MaterialTheme.typography.bodySmall)
-     TextButton(onClick={picked=null;chatCountry=id},enabled=!saving&&id !in game.fallenStates){Text("与该国虚构角色交谈")}
+     TextButton(onClick={chatSite=if(c!=null)"city:"+c.id else if(r!=null)"region:"+r.id else null;picked=null;chatCountry=id},enabled=!saving&&id !in game.fallenStates){Text("与虚构人物交谈")}
      if(c!=null&&GlobalLifeEngine.canGovern(game))TextButton(onClick={if(id==game.home)portA=c.id else portB=c.id;picked=null;showSea=true},enabled=!saving){Text(if(id==game.home)"设为架空本国港口"else"设为架空外国港口")}
      if(s.kind=="country"){
       ChronicleStatGrid(listOf("全国模拟人口" to n.population.toString(),"国家国库" to n.treasury.toString(),"税率" to "${n.tax}%","所属城市" to (cityCounts[id]?:0).toString()))

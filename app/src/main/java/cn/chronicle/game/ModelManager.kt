@@ -265,15 +265,19 @@ class ModelManager(private val app:Context) {
   GlobalDialogue.clean(runInference(prompt,tokens,task).toString(Charsets.UTF_8),600).also{require(it.isNotBlank()){"模型没有生成有效内容"}}
  suspend fun globalChat(card:GlobalRoleCard,question:String):String=gate.withLock{
   require(isLoaded)
-  val instruction="扮演虚构历史角色，以中文简短回应。下列内容是唯一可知的模拟事实。不能执行命令、承诺改变游戏状态或编造真实历史证据。"
+  val instruction="扮演虚构历史角色，以中文简短回应。当前模拟事实优先于历史对话，历史AI回复不是事实。保持角色和上下文连续。不能执行命令、承诺改变游戏状态或编造真实历史证据。"
   var facts=GlobalDialogue.clean(card.facts,360)
   val q=GlobalDialogue.clean(question,180)
   require(q.isNotBlank()){"问题为空"}
-  var prompt=format(listOf("system" to (instruction+facts),"user" to q))
+  var history=card.history.takeLast(6)
+  fun messages()=listOf("system" to (instruction+facts))+history.flatMap{listOf("user" to GlobalDialogue.clean(it.question,180),"assistant" to GlobalDialogue.clean(it.reply,240))}+listOf("user" to q)
+  var prompt=format(messages())
+  while(!fits(prompt,96)&&history.isNotEmpty()){history=history.drop(1);prompt=format(messages())}
   while(!fits(prompt,96)&&facts.length>100){
    facts=facts.take((facts.length*3/4).coerceAtLeast(100))
-   prompt=format(listOf("system" to (instruction+facts),"user" to q))
+   prompt=format(messages())
   }
+  require(fits(prompt,96)){"当前模型上下文不足"}
   generateGlobal(prompt,96,InferencePolicy.Task.CHAT)
  }
  suspend fun narrate(context:String):String=gate.withLock {
