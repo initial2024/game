@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlin.random.Random
 
 // Separate global campaign; no changes to the original four-region World.
-@Serializable data class GlobalCountryState(val name:String,val population:Long,val treasury:Long,val tax:Int=15,val stability:Int=60,val prosperity:Int=40,val fleet:Int=0,val technology:Map<String,Int> = emptyMap(),val research:GlobalResearch?=null)
+@Serializable data class GlobalCountryState(val name:String,val population:Long,val treasury:Long,val tax:Int=15,val stability:Int=60,val prosperity:Int=40,val fleet:Int=0,val technology:Map<String,Int> = emptyMap(),val research:GlobalResearch?=null,val identity:GlobalEraIdentity?=null)
 @Serializable data class GlobalCityState(val development:Int=1)
 @Serializable data class GlobalCampaign(val mapHash:String,val home:String,val era:String,val year:Int,val seed:Long,
  val countries:Map<String,GlobalCountryState>,val cities:Map<String,GlobalCityState>,
@@ -28,6 +28,7 @@ object GlobalCampaignEngine {
  fun verify(atlas:GlobalAtlas,c:GlobalCampaign,hash:String) {
   require(c.mapHash==hash&&hash.matches(Regex("[0-9a-f]{64}"))&&c.home in c.countries&&c.era in eras&&c.year in -5000..9999)
   require(c.countries.keys==atlas.countries.map{it.id}.toSet()+c.dynamicCountries.keys&&c.cities.keys==atlas.cities.map{it.id}.toSet())
+  GlobalEraSociety.verify(c)
   GlobalIndependenceEngine.verify(atlas,c)
   GlobalReunificationEngine.verify(c)
   GlobalReignEngine.verify(c)
@@ -146,9 +147,9 @@ object GlobalCampaignEngine {
    val rng=Random(c.seed xor (c.year.toLong()*1000003L) xor id.hashCode().toLong())
    val tax=if(id==c.home&&GlobalLifeEngine.canGovern(c))n.tax else when{n.stability<40->(n.tax-2).coerceAtLeast(5);n.treasury<20&&n.stability>=55->(n.tax+2).coerceAtMost(35);else->n.tax}
    val income=(n.population/1000*tax/100+(urban[id]?:0)+GlobalDevelopmentEngine.technologyIncome(n)+(regional[id]?:0L)+(infrastructure[id]?:0L)).coerceAtLeast(1)
-   val expense=(n.population/6000+5).coerceAtLeast(1)
+   val expense=(n.population/6000+5+(n.identity?.administrationCost?:0L)).coerceAtLeast(1)
    val growth=if(n.stability>=40)rng.nextInt(0,if(c.era in listOf("古代","中世纪"))2 else 3) else -1
-   val stability=(n.stability+(if(tax>25)-2 else if(tax<12)1 else 0)+if(n.treasury+income<expense)-2 else 0).coerceIn(0,100)
+   val stability=(n.stability+(if(tax>(n.identity?.taxTolerance?:25))-2 else if(tax<12)1 else 0)+if(n.treasury+income<expense)-2 else 0).coerceIn(0,100)
    n.copy(tax=tax,population=(n.population+n.population*growth/100).coerceIn(1,100000000000L),treasury=(n.treasury+income-expense).coerceIn(0,100000000000L),stability=stability,prosperity=(n.prosperity+if(income>=expense)1 else -1).coerceIn(0,100))
   }
   val states=next.toMutableMap();val cities=c.cities.toMutableMap()
