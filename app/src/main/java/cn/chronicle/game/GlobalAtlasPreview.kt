@@ -513,8 +513,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
      }else{
       val rid=r?.id?:c?.regionId
       if(atlas.countryLevel)Text("此底图没有独立行政区统计；国库与全国人口不作为地方数据。",style=MaterialTheme.typography.bodySmall)
-      else if(rid!=null){val local=GlobalRegionalEconomy.localEstimate(atlas,game,rid);ChronicleStatGrid(listOf("地区估算人口" to local.population.toString(),"地区城市数" to local.cities.toString(),"地区开发" to "${game.regionalDevelopment[rid]?:0}/5"));Text("按模拟区域权重分配全国人口；不是历史统计。",style=MaterialTheme.typography.bodySmall)}
-      if(c!=null){Text("本城市发展：${game.cities.getValue(c.id).development}/10");if(GlobalSyntheticCities.generated(c.id))Text("模拟生成的城邑，并非真实历史城市位置。",style=MaterialTheme.typography.labelSmall)}
+      else if(rid!=null){val local=GlobalRegionalEconomy.localEstimate(atlas,game,rid);val trend=game.regionTrends[rid]?:GlobalLocalTrend();ChronicleStatGrid(listOf("地区模拟人口" to local.population.toString(),"地区城市数" to local.cities.toString(),"地区开发" to "${game.regionalDevelopment[rid]?:0}/5","地方繁荣" to "${trend.prosperity}/100"));Text("上年资源净收入：${trend.lastIncome}；人口随地方发展与战损演化，计入全国总量。",style=MaterialTheme.typography.bodySmall)}
+      if(c!=null){val trend=game.cityTrends[c.id]?:GlobalLocalTrend();val population=GlobalLocalEconomy.census(atlas,game).cities[c.id];ChronicleStatGrid(listOf("城市模拟人口" to (population?.toString()?:"归属不明"),"城市发展" to "${game.cities.getValue(c.id).development}/10","城市繁荣" to "${trend.prosperity}/100","预计城市收入" to GlobalLocalEconomy.cityIncome(game,c.id,c.regionId).toString()));if(GlobalSyntheticCities.generated(c.id))Text("模拟生成的城邑，并非真实历史城市位置。",style=MaterialTheme.typography.labelSmall)}
       TextButton(onClick={picked=AtlasSelection("country",id)}){Text("查看所属国家数据")}
      }
      val economyRegion=r?.id?:c?.regionId
