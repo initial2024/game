@@ -58,7 +58,8 @@ class ModelManager(private val app:Context) {
  private val model=File(root,"active.gguf")
  private val partial=File(root,"qwen.part")
  private val prefs=app.getSharedPreferences("inference",0)
- private val mutable=MutableStateFlow(ModelState(exists=model.exists(),paused=partial.exists()))
+ private val recovery=runCatching{ModelInstallStore.recover(app)}
+ private val mutable=MutableStateFlow(ModelState(status=recovery.exceptionOrNull()?.let{"模型恢复失败：${it.message}"}?:"未加载模型 · 使用规则叙事",exists=model.exists(),paused=partial.exists()))
  val state=mutable.asStateFlow()
  val isLoaded get()=mutable.value.loaded
  /** Reconcile a GGUF added after ViewModel creation without starting inference. */
@@ -150,7 +151,7 @@ class ModelManager(private val app:Context) {
    val temp=File(root,"import.part")
    try {
     app.contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use {out->val buffer=ByteArray(65536);var total=0L;while(true){val n=input.read(buffer);if(n<0)break;total+=n;require(total<=MAX_SIZE){"模型超过 8 GiB 上限"};out.write(buffer,0,n)}} }?:error("无法打开所选文件")
-    checkHeader(temp);GgufPreflight.checkEngine(GgufPreflight.inspect(temp),BuildConfig.EXPERIMENTAL_ENGINE);val digest=hash(temp);require(temp.renameTo(model)){"无法保存模型"};prefs.edit().putString("sha",digest).putString("active","本地导入模型").remove("active-spec").apply();update("导入完成；兼容性以实际加载为准")
+    checkHeader(temp);GgufPreflight.checkEngine(GgufPreflight.inspect(temp),BuildConfig.EXPERIMENTAL_ENGINE);val digest=hash(temp);ModelInstallStore.install(app,temp,digest,"本地导入模型",null);update("导入完成；兼容性以实际加载为准")
    } finally {temp.delete()}
   }} catch(e:Exception){update("导入失败：${e.message}")}}
  }
@@ -175,6 +176,7 @@ class ModelManager(private val app:Context) {
   mutable.value=mutable.value.copy(loading=true)
   update("正在校验已安装模型…",true)
   try {
+   ModelInstallStore.recover(app)
    require(model.isFile){"尚未安装模型，请打开模型设置下载或导入 GGUF"}
    checkHeader(model);require(hash(model){caller.ensureActive()}==prefs.getString("sha","")){"模型已被修改或损坏，拒绝加载；请重新下载或导入"}
    caller.ensureActive();val meta=GgufPreflight.inspect(model);GgufPreflight.checkEngine(meta,BuildConfig.EXPERIMENTAL_ENGINE)
@@ -297,7 +299,7 @@ class ModelManager(private val app:Context) {
  }
  fun cancel() {loadingJob?.cancel();if(isLoaded || mutable.value.working) runCatching {backend.cancel()}}
  fun unloadAsync() {cancel();scope.launch {gate.withLock {runCatching {backend.unload()};mutable.value=mutable.value.copy(loaded=false);update("模型已卸载，内存已释放")}}}
- fun delete() {if(mutable.value.working)return;cancel();scope.launch {gate.withLock {runCatching{backend.unload()};model.delete();partial.delete();prefs.edit().remove("sha").remove("active").remove("active-spec").apply();mutable.value=ModelState();update("已移除本地模型文件")}}}
+ fun delete() {if(mutable.value.working||ModelTransfer.state.value.working)return;update("正在移除模型",true);cancel();scope.launch {try{gate.withLock {backend.unload();mutable.value=mutable.value.copy(loaded=false);ModelInstallStore.recover(app);require(!model.exists()||model.delete()){"无法移除模型"};require(!partial.exists()||partial.delete()){"无法移除断点"};require(prefs.edit().remove("sha").remove("active").remove("active-spec").remove("pending").remove("pending-spec").commit()){"无法清理模型记录"};mutable.value=ModelState();update("已移除本地模型文件")}}catch(e:Exception){update("移除未完成：${e.message}")}}}
  fun close() {cancelSearch();pause.set(true);cancel();scope.launch {gate.withLock {runCatching {backend.unload()}};scope.cancel()}}
  companion object {
   const val URL_MODEL="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf"

@@ -58,8 +58,9 @@ class ModelDownloadService:Service(){
   val foreground=notification("连接并核对下载源",0f,true)
   if(Build.VERSION.SDK_INT>=29)startForeground(1701,foreground,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)else startForeground(1701,foreground)
   task=scope.launch {
-   val root=File(filesDir,"models").apply {mkdirs()};val part=File(root,"qwen.part");val model=File(root,"active.gguf");val prefs=getSharedPreferences("inference",0)
+   val root=File(filesDir,"models").apply {mkdirs()};val part=File(root,"qwen.part");val prefs=getSharedPreferences("inference",0)
    try{
+    ModelInstallStore.recover(this@ModelDownloadService)
     val previous=runCatching {SaveJson.decodeFromString<ModelSpec>(prefs.getString("pending-spec",null)?:"")}.getOrNull()
     if(previous?.sha256!=spec.sha256||previous?.bytes!=spec.bytes||part.length()>spec.bytes)require(!part.exists()||part.delete()){"无法清除旧模型断点"}
     require(prefs.edit().putString("pending",spec.id).putString("pending-spec",SaveJson.encodeToString(spec)).putString("download-source",source).commit()){"无法保存下载断点信息"}
@@ -99,10 +100,10 @@ class ModelDownloadService:Service(){
        break
       }
       caller.ensureActive();if(ModelTransfer.paused.get())break
-      // Replace only after complete download and SHA-256 verification; retain old model on failure.
-      try {java.nio.file.Files.move(part.toPath(),model.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING)}
-      catch(_:java.nio.file.AtomicMoveNotSupportedException){java.nio.file.Files.move(part.toPath(),model.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)}
-      prefs.edit().putString("sha",spec.sha256).putString("active",spec.label).putString("active-spec",SaveJson.encodeToString(spec)).commit();update("${spec.label}下载完成，校验通过",false,1f,true);installed=true;break
+      // A failed local transaction is not a mirror problem; stop retrying network sources.
+      val installation=runCatching{ModelInstallStore.install(this@ModelDownloadService,part,digest,spec.label,spec)}
+      if(installation.isFailure){failure=installation.exceptionOrNull();break}
+      update("${spec.label}下载完成，校验通过",false,1f,true);installed=true;break
      }catch(e:CancellationException){if(ModelTransfer.paused.get())break else throw e}catch(e:Exception){failure=e;if(!ModelTransfer.paused.get())update("当前源失败，保留断点并尝试下一源：${e.message?.take(80)}")}
     }
     if(!installed)update(if(ModelTransfer.paused.get())"已暂停；返回模型中心可继续"else"下载失败：${failure?.message?.take(160)}；可切源继续",false)

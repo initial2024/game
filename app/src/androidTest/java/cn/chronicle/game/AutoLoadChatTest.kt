@@ -49,6 +49,26 @@ class AutoLoadChatTest {
   assertTrue(manager.state.value.status.contains("重新下载或导入"))
   assertTrue(file.isFile);assertFalse(manager.isLoaded);assertFalse(manager.state.value.loading)
  }
+ @Test fun installTransactionReplacesModelAndRestoresInterruptedPreviousFile()=isolated {_,root,context->
+  val dir=File(root,"models");val active=File(dir,"active.gguf");val candidate=File(dir,"import.part")
+  val prefs=context.getSharedPreferences("inference",0)
+  active.writeText("old model");val oldHash=ModelManager.hash(active)
+  assertTrue(prefs.edit().putString("sha",oldHash).putString("active","old").commit())
+  val journal=org.json.JSONObject().put("hadOld",true).put("sha",oldHash).put("active","old").put("active-spec",org.json.JSONObject.NULL)
+  assertTrue(prefs.edit().putString("model-install-journal-v1",journal.toString()).commit())
+  assertTrue(active.renameTo(File(dir,"active.previous.gguf")))
+  active.writeText("interrupted new")
+  ModelInstallStore.recover(context)
+  assertEquals("old model",active.readText());assertEquals(oldHash,prefs.getString("sha",null))
+  assertFalse(File(dir,"active.previous.gguf").exists())
+  candidate.writeText("verified new");val hash=ModelManager.hash(candidate)
+  ModelInstallStore.install(context,candidate,hash,"new",null)
+  assertEquals("verified new",active.readText());assertEquals(hash,prefs.getString("sha",null))
+  assertFalse(prefs.contains("model-install-journal-v1"));assertFalse(File(dir,"active.previous.gguf").exists())
+  candidate.writeText("bad digest")
+  assertTrue(runCatching{ModelInstallStore.install(context,candidate,"invalid","bad",null)}.isFailure)
+  assertEquals("verified new",active.readText())
+ }
  @Test fun cancellationInterruptsChecksumAndKeepsInstalledFile()=isolated {manager,root,context->
   val file=File(root,"models/active.gguf")
   RandomAccessFile(file,"rw").use {it.write(ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN).putInt(0x46554747).putInt(3).putLong(1).putLong(1).array());it.setLength(64L*1024*1024)}
