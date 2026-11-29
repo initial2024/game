@@ -26,6 +26,20 @@ class AutoLoadChatTest {
   val manager=ModelManager(context)
   try {block(manager,root,context)}finally{manager.close();root.deleteRecursively();base.deleteSharedPreferences("$id-inference")}
  }
+ @Test fun staleDownloadCompletionCannotUnlockNewSession(){
+  val previous=ModelTransfer.state.value
+  try{
+   val first=ModelTransfer.State(serial=41,working=true,message="old")
+   val next=ModelTransfer.State(serial=42,working=true,message="new")
+   ModelTransfer.state.value=next
+   ModelTransfer.finish(41,first.copy(completed=true))
+   assertEquals(next,ModelTransfer.state.value)
+   ModelTransfer.finish(42,next.copy(completed=true))
+   assertFalse(ModelTransfer.state.value.working);assertTrue(ModelTransfer.state.value.completed)
+   ModelTransfer.finish(42,next.copy(completed=false))
+   assertTrue(ModelTransfer.state.value.completed)
+  }finally{ModelTransfer.state.value=previous}
+ }
  @Test fun missingInstalledModelExplainsTemplateAndNeverDownloads()=isolated {manager,_,_->
   assertTrue(manager.autoLoadOnChat)
   val error=runBlocking {runCatching{manager.ensureLoadedForChat()}.exceptionOrNull()}

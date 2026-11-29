@@ -14,11 +14,18 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import android.os.Handler
+import android.os.Looper
 
 object ModelTransfer {
  data class State(val serial:Long=0,val message:String="",val progress:Float=0f,val working:Boolean=false,val paused:Boolean=false,val completed:Boolean=false,val autoLoad:Boolean=false)
  val state=MutableStateFlow(State())
  val paused=AtomicBoolean(false)
+ private val serials=AtomicLong(0)
+ internal fun finish(serial:Long,result:State){
+  while(true){val old=state.value;if(old.serial!=serial||!old.working)return;if(state.compareAndSet(old,result.copy(serial=serial,working=false)))return}
+ }
  @Volatile var connection:HttpURLConnection?=null
  val sources=linkedMapOf("auto" to "自动择源（镜像优先）","modelscope" to "ModelScope（官方Qwen）","hf-mirror" to "HF Mirror","huggingface" to "Hugging Face原站")
  fun urls(spec:ModelSpec,source:String):List<String>{
@@ -26,37 +33,59 @@ object ModelTransfer {
   val scope=if(ModelSourcePolicy.supportsModelScope(spec))"https://modelscope.cn/models/${spec.repo}/resolve/master/${spec.file}" else null
   return when(source){"modelscope"->listOfNotNull(scope);"hf-mirror"->listOf(mirror);"huggingface"->listOf(spec.url);else->listOfNotNull(scope,mirror,spec.url)}
  }
- fun start(context:Context,spec:ModelSpec,source:String,autoLoad:Boolean){
+ @Synchronized fun start(context:Context,spec:ModelSpec,source:String,autoLoad:Boolean){
   spec.verify();require(source in sources);require(urls(spec,source).isNotEmpty()){"该仓库未映射到ModelScope，请选HF Mirror或原站"}
   if(state.value.working)return
-  paused.set(false);state.value=State(serial=System.currentTimeMillis(),message="正在启动后台模型传输",working=true,autoLoad=autoLoad)
-  val intent=Intent(context,ModelDownloadService::class.java).putExtra("spec",SaveJson.encodeToString(spec)).putExtra("source",source).putExtra("autoLoad",autoLoad)
+  paused.set(false);state.value=State(serial=serials.incrementAndGet(),message="正在启动后台模型传输",working=true,autoLoad=autoLoad)
+  val intent=Intent(context,ModelDownloadService::class.java).putExtra("spec",SaveJson.encodeToString(spec)).putExtra("source",source).putExtra("autoLoad",autoLoad).putExtra("serial",state.value.serial)
   try{if(Build.VERSION.SDK_INT>=26)context.startForegroundService(intent)else context.startService(intent)}catch(e:Exception){state.value=state.value.copy(working=false,message="无法启动下载：${e.message}；可返回前台重试")}
  }
- fun pause(){paused.set(true);connection?.disconnect()}
+ fun pause(){if(!state.value.working)return;paused.set(true);connection?.disconnect()}
 }
 class ModelDownloadService:Service(){
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
  private var task:Job?=null
  private val channel="chronicle-model-transfer"
+ private val main=Handler(Looper.getMainLooper())
+ private var session=0L
+ @Volatile private var terminal:ModelTransfer.State?=null
+ private var destroyed=false
+ private fun publishTerminal(){
+  val current=ModelTransfer.state.value
+  if(session==0L||current.serial!=session)return
+  val result=terminal?:current.copy(message="下载服务已停止，返回模型中心继续",paused=true,completed=false)
+  ModelTransfer.finish(session,result)
+  runCatching{getSystemService(NotificationManager::class.java).notify(1701,notification(result.message,result.progress,false))}
+ }
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onCreate(){super.onCreate();if(Build.VERSION.SDK_INT>=26)getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel,"模型文件传输",NotificationManager.IMPORTANCE_LOW))}
  private fun notification(text:String,progress:Float,working:Boolean):android.app.Notification {
   val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-  val pause=PendingIntent.getService(this,2,Intent(this,ModelDownloadService::class.java).setAction("PAUSE"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+  val pause=PendingIntent.getService(this,2,Intent(this,ModelDownloadService::class.java).setAction("PAUSE").putExtra("serial",session),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   return NotificationCompat.Builder(this,channel).setSmallIcon(cn.chronicle.game.R.drawable.ic_shanhe).setContentTitle("山河纪年 · 模型下载").setContentText(text).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(working).setProgress(100,(progress*100).toInt(),working&&progress<=0).apply {if(working)addAction(0,"暂停",pause)}.build()
  }
  private fun update(message:String,working:Boolean=true,progress:Float=ModelTransfer.state.value.progress,completed:Boolean=false){
-  val old=ModelTransfer.state.value;ModelTransfer.state.value=old.copy(message=message,working=working,progress=progress,paused=ModelTransfer.paused.get(),completed=completed)
-  getSystemService(NotificationManager::class.java).notify(1701,notification(message,progress,working))
+  val old=ModelTransfer.state.value
+  if(old.serial!=session)return
+  val next=old.copy(message=message,working=working,progress=progress,paused=ModelTransfer.paused.get(),completed=completed)
+  // Do not enable a replacement download until this service and its writer have both terminated.
+  if(!working){terminal=next;return}
+  ModelTransfer.state.value=next
+  runCatching{getSystemService(NotificationManager::class.java).notify(1701,notification(message,progress,true))}
  }
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
-  if(intent?.action=="PAUSE"){ModelTransfer.pause();return START_NOT_STICKY}
-  if(task?.isActive==true)return START_NOT_STICKY
-  val spec=runCatching {SaveJson.decodeFromString<ModelSpec>(intent?.getStringExtra("spec")?:"").also {it.verify()}}.getOrNull()?:run {ModelTransfer.state.value=ModelTransfer.state.value.copy(working=false,completed=false,message="下载请求失效，请重新选择模型");stopSelf();return START_NOT_STICKY}
+  if(intent?.action=="PAUSE"){
+   if(session!=0L&&intent.getLongExtra("serial",0L)==session)ModelTransfer.pause()
+   if(task==null)stopSelf()
+   return START_NOT_STICKY
+  }
+  if(task!=null)return START_NOT_STICKY
+  session=intent?.getLongExtra("serial",0L)?:0L
+  if(session==0L||session!=ModelTransfer.state.value.serial||!ModelTransfer.state.value.working){stopSelf();return START_NOT_STICKY}
+  val spec=runCatching {SaveJson.decodeFromString<ModelSpec>(intent?.getStringExtra("spec")?:"").also {it.verify()}}.getOrNull()?:run {update("下载请求失效，请重新选择模型",false);stopSelf();return START_NOT_STICKY}
   val source=intent!!.getStringExtra("source")?:"auto"
   val foreground=notification("连接并核对下载源",0f,true)
-  if(Build.VERSION.SDK_INT>=29)startForeground(1701,foreground,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)else startForeground(1701,foreground)
+  try{if(Build.VERSION.SDK_INT>=29)startForeground(1701,foreground,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)else startForeground(1701,foreground)}catch(e:Exception){update("无法启动前台下载：${e.message}",false);stopSelf();return START_NOT_STICKY}
   task=scope.launch {
    val root=File(filesDir,"models").apply {mkdirs()};val part=File(root,"qwen.part");val prefs=getSharedPreferences("inference",0)
    try{
@@ -107,10 +136,22 @@ class ModelDownloadService:Service(){
      }catch(e:CancellationException){if(ModelTransfer.paused.get())break else throw e}catch(e:Exception){failure=e;if(!ModelTransfer.paused.get())update("当前源失败，保留断点并尝试下一源：${e.message?.take(80)}")}
     }
     if(!installed)update(if(ModelTransfer.paused.get())"已暂停；返回模型中心可继续"else"下载失败：${failure?.message?.take(160)}；可切源继续",false)
-   }catch(e:Exception){update(if(ModelTransfer.paused.get())"已暂停，断点已保留"else"传输未完成：${e.message}",false)}finally{if(Build.VERSION.SDK_INT>=24)stopForeground(STOP_FOREGROUND_DETACH)else @Suppress("DEPRECATION")stopForeground(false);stopSelf()}
+   }catch(e:Exception){update(if(ModelTransfer.paused.get())"已暂停，断点已保留"else"传输未完成：${e.message}",false)}
   }
+  task!!.invokeOnCompletion{main.post{
+   if(destroyed)publishTerminal()else{
+    if(Build.VERSION.SDK_INT>=24)stopForeground(STOP_FOREGROUND_DETACH)else @Suppress("DEPRECATION")stopForeground(false)
+    stopSelf()
+   }
+  }}
   return START_NOT_STICKY
  }
  override fun onTimeout(startId:Int,fgsType:Int){ModelTransfer.pause();stopSelf()}
- override fun onDestroy(){if(ModelTransfer.state.value.working){ModelTransfer.pause();ModelTransfer.state.value=ModelTransfer.state.value.copy(working=false,paused=true,completed=false,message="下载服务已停止，返回模型中心继续")};task?.cancel();scope.cancel();super.onDestroy()}
+ override fun onDestroy(){
+  destroyed=true
+  if(session!=0L&&ModelTransfer.state.value.serial==session){
+   if(task?.isCompleted!=false)publishTerminal()else ModelTransfer.pause()
+  }
+  task?.cancel();scope.cancel();super.onDestroy()
+ }
 }
