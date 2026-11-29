@@ -31,7 +31,9 @@ set -e
 if [[ "$classes" == *CharacterFeatureTest* || "$classes" == *GlobalCampaignDeviceTest* || "$classes" == *ScreenTest* || "$classes" == *MapIntegrationTest* || "$classes" == *MapRestartTest* || "$classes" == *ReleaseSmokeTest* || "$classes" == *ReleaseRestoreTest* ]]; then
   adb pull /sdcard/Pictures/ChronicleCI "$report_dir/screenshots" || true
 fi
-if [[ "$classes" == *GlobalCampaignDeviceTest* ]]; then adb pull /sdcard/Android/data/cn.chronicle.shanhe/files/ui-verification "$report_dir/ui-verification" || true; fi
+if [[ "$classes" == *GlobalCampaignDeviceTest* ]]; then
+  adb pull /sdcard/Android/data/cn.chronicle.shanhe/files/ui-verification "$report_dir/ui-verification" || true
+fi
 if [[ "$classes" == *ReleaseSmokeTest* ]]; then adb pull /sdcard/Android/data/cn.chronicle.shanhe/files/release-failure.xml "$report_dir/release-failure.xml" || true; fi
 adb logcat -d -b crash > "$report_dir/crash.log" || true
 adb logcat -d -s AndroidRuntime:E libc:F DEBUG:F > "$report_dir/runtime-errors.log" || true
@@ -47,4 +49,8 @@ if [[ "$classes" == *RealModelTest* ]]; then
   grep -q 'REAL_APP_LOCAL_OFFICER_CHAT' "$report_dir/model-output.log"
   grep -q 'REAL_CHARACTER_CHAT' "$report_dir/model-output.log"
   grep -q 'REAL_INTENT_STRUCTURED_VALID=true' "$report_dir/model-output.log"
+fi
+
+if [[ "$classes" == *GlobalCampaignDeviceTest* ]]; then
+  test -s "$report_dir/ui-verification/global-atlas-redesign.png" || { echo 'Required atlas screenshot is missing'; exit 1; }
 fi

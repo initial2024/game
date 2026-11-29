@@ -51,6 +51,8 @@ jobs:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Verify Android test suite entrypoints
+        run: bash scripts/check-android-suites.sh
       - run: ./gradlew :core:test :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         if: always()
@@ -105,29 +107,7 @@ jobs:
             adb shell wm density 160
             adb install -r ci-artifacts/app/build/outputs/apk/debug/app-x86_64-debug.apk
             adb install -r ci-artifacts/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            case "${{ matrix.suite }}" in
-              characters)
-                CHRONICLE_ONLINE_TEST=true bash scripts/run-device-tests.sh cn.chronicle.game.HubLiveTest "$RUNNER_TEMP/android-ui-storage-report/huggingface"
-                bash scripts/run-device-tests.sh cn.chronicle.game.AutoLoadChatTest "$RUNNER_TEMP/android-ui-storage-report/auto-load"
-                bash scripts/run-device-tests.sh cn.chronicle.game.CharacterFeatureTest "$RUNNER_TEMP/android-ui-storage-report/characters"
-                ;;
-              campaign-storage)
-                bash scripts/run-device-tests.sh cn.chronicle.game.GlobalCampaignDeviceTest "$RUNNER_TEMP/android-ui-storage-report/global-campaign"
-                bash scripts/run-device-tests.sh cn.chronicle.game.ScreenTest,cn.chronicle.game.StorageTest "$RUNNER_TEMP/android-ui-storage-report"
-                ;;
-              maps-clock)
-                adb shell am force-stop cn.chronicle.shanhe
-                bash scripts/run-device-tests.sh cn.chronicle.game.MapIntegrationTest "$RUNNER_TEMP/android-ui-storage-report/map"
-                adb shell am force-stop cn.chronicle.shanhe
-                bash scripts/run-device-tests.sh cn.chronicle.game.MapRestartTest "$RUNNER_TEMP/android-ui-storage-report/restart"
-                adb shell pm clear cn.chronicle.shanhe
-                bash scripts/run-device-tests.sh cn.chronicle.game.ChronicleFeatureTest "$RUNNER_TEMP/android-ui-storage-report/chronicle"
-                adb shell am force-stop cn.chronicle.shanhe
-                adb shell pm clear cn.chronicle.shanhe
-                bash scripts/run-device-tests.sh cn.chronicle.game.ChronicleClockUiTest "$RUNNER_TEMP/android-ui-storage-report/clock"
-                ;;
-              *) exit 1 ;;
-            esac
+            bash scripts/run-android-suite.sh "${{ matrix.suite }}" "$RUNNER_TEMP/android-ui-storage-report"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
