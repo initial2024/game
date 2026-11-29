@@ -33,12 +33,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
-@Composable internal fun GlobalAtlasPreview(atlas:GlobalAtlas,hash:String,initial:GlobalCampaign?,powerFantasy:Boolean=false,persist:suspend (GlobalCampaign)->Unit,localNarrate:suspend (String)->String,localChat:suspend (GlobalRoleCard,String)->String,onClose:()->Unit){
+@Composable internal fun GlobalAtlasPreview(atlas:GlobalAtlas,hash:String,initial:GlobalCampaign?,powerFantasy:Boolean=false,persist:suspend (GlobalCampaign)->Unit,localNarrate:suspend (String)->String,localChat:suspend (GlobalRoleCard,String)->String,onImportMap:(()->Unit)?=null,mapLoading:Boolean=false,mapError:String="",onClose:()->Unit){
  val scope=rememberCoroutineScope();var campaign by remember(hash){mutableStateOf(initial)};var saving by remember(hash){mutableStateOf(false)};var failure by remember(hash){mutableStateOf("")}
  var personName by remember(hash){mutableStateOf("无名君主")};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf("30")};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)};var attackUnits by remember(hash){mutableStateOf<Set<Int>>(emptySet())}
  var era by remember(hash){mutableStateOf("古代")};var year by remember(hash){mutableStateOf("1000")};var newName by remember(hash){mutableStateOf("")}
  var showNeighbors by remember(hash){mutableStateOf(false)}
  var showControls by remember(hash){mutableStateOf(false)}
+ var showImportMap by remember(hash){mutableStateOf(false)}
  var showSetup by remember(hash){mutableStateOf(false)}
  var showSettings by remember(hash){mutableStateOf(false)}
  var rules by remember(hash){mutableStateOf(initial?.let{GlobalScenarioRules.from(it)}?:GlobalScenarioRules())}
@@ -52,7 +53,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var speed by remember(hash){mutableStateOf(1)}
  val lifecycleOwner=LocalLifecycleOwner.current
  DisposableEffect(lifecycleOwner){val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_STOP)playing=false};lifecycleOwner.lifecycle.addObserver(observer);onDispose{lifecycleOwner.lifecycle.removeObserver(observer)}}
- fun change(auto:Boolean=false,block:()->GlobalCampaign){if(saving)return;if(!auto)playing=false;saving=true;val before=campaign;scope.launch{try{val next=withContext(Dispatchers.Default){block()};persist(next);campaign=next;failure="";if(auto&&before!=null&&GlobalClockPolicy.shouldPause(before,next))playing=false}catch(e:CancellationException){throw e}catch(e:Exception){playing=false;failure=e.message?:"操作失败"}finally{saving=false}}}
+ fun change(auto:Boolean=false,block:()->GlobalCampaign){if(saving||mapLoading)return;if(!auto)playing=false;saving=true;val before=campaign;scope.launch{try{val next=withContext(Dispatchers.Default){block()};persist(next);campaign=next;failure="";if(auto&&before!=null&&GlobalClockPolicy.shouldPause(before,next))playing=false}catch(e:CancellationException){throw e}catch(e:Exception){playing=false;failure=e.message?:"操作失败"}finally{saving=false}}}
  var showSea by remember(hash){mutableStateOf(false)};var portA by remember(hash){mutableStateOf("")};var portB by remember(hash){mutableStateOf("")};var water by remember(hash){mutableStateOf("")};var narrative by remember(hash){mutableStateOf("")};var narrating by remember(hash){mutableStateOf(false)};var narrationJob by remember(hash){mutableStateOf<Job?>(null)};var showChronicle by remember(hash){mutableStateOf(false)};var showDevelopment by remember(hash){mutableStateOf(false)};var showUnits by remember(hash){mutableStateOf(false)};var showCivic by remember(hash){mutableStateOf(false)}
  var chatCountry by remember(hash){mutableStateOf<String?>(null)}
  var picked by remember(atlas){mutableStateOf<AtlasSelection?>(null)}
@@ -70,7 +71,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var showSearch by remember(atlas){mutableStateOf(false)}
  var movingUnit by remember(hash){mutableStateOf<Int?>(null)}
  var moveRegion by remember(hash){mutableStateOf<String?>(null)}
- BackHandler {if(!saving){playing=false;when{showSetup->showSetup=false;showSettings->showSettings=false;showControls->showControls=false;showMapOptions->showMapOptions=false;showEvents->showEvents=false;showMarket->showMarket=false;showNeighbors->showNeighbors=false;showOverview->showOverview=false;showHistory->showHistory=false;moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ BackHandler {if(!saving&&!mapLoading){playing=false;when{showImportMap->showImportMap=false;showSetup->showSetup=false;showSettings->showSettings=false;showControls->showControls=false;showMapOptions->showMapOptions=false;showEvents->showEvents=false;showMarket->showMarket=false;showNeighbors->showNeighbors=false;showOverview->showOverview=false;showHistory->showHistory=false;moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
@@ -90,7 +91,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   picked=s;val id=owner(s).orEmpty();if(id!=selected){selected=id;if(nearby)focusRevision++}
  }
  fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
- val dialogOpen=showSetup||showSettings||showControls||showMapOptions||showEvents||showMarket||showNeighbors||showOverview||showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
+ val dialogOpen=mapLoading||showImportMap||showSetup||showSettings||showControls||showMapOptions||showEvents||showMarket||showNeighbors||showOverview||showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
  LaunchedEffect(dialogOpen){if(dialogOpen)playing=false}
  LaunchedEffect(hash,playing,speed,dialogOpen){if(playing)while(isActive){delay(1800L/speed);val current=campaign;if(current==null||current.year>=9999){playing=false;break};if(!saving&&!dialogOpen&&playing)change(auto=true){GlobalCampaignEngine.advanceMonth(atlas,current)}}}
  val regionCounts=remember(regionOwner){regionOwner.values.groupingBy{it}.eachCount()}
@@ -99,7 +100,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
    Column(Modifier.weight(1f)){Text(campaign?.let{countryName(it.home)}?:if(powerFantasy)"全球纪年 · 爽文"else"全球纪年",style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis);Text("全球纪年 · "+if(nearby)"周边"else"全球",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary)}
    TextButton(onClick={showSearch=true},modifier=Modifier.testTag("global-atlas-search")){Text("查找")}
-   TextButton(onClick={playing=false;onClose()},enabled=!saving){Text("返回")}
+   TextButton(onClick={playing=false;onClose()},enabled=!saving&&!mapLoading){Text("返回")}
   }
   campaign?.let{c->
    Text("${c.era} · ${c.year}年${c.month+1}月 · 国库${c.countries.getValue(c.home).treasury}",modifier=Modifier.testTag("global-atlas-status"),style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -114,8 +115,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     OutlinedButton(onClick={playing=false;showWar=true},enabled=!saving,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("战事 · ${c.wars.size}",maxLines=1)}
     Button(onClick={playing=false;showControls=true},enabled=!saving,modifier=Modifier.weight(1f).testTag("global-atlas-menu"),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("纪年菜单",maxLines=1)}
    }
-  }?:Column{Text("点选国家开始 · ${atlas.countries.size}国 · ${atlas.regions.size}区域 · 架空初始国情",style=MaterialTheme.typography.bodySmall);Text(if(atlas.countryLevel)"国家级底图：区域与国家相同"else"独立行政区地图",style=MaterialTheme.typography.labelSmall);if(home.isNotBlank())Button(onClick={showSetup=true},enabled=!saving,modifier=Modifier.fillMaxWidth()){Text("统一开局设置")}}
+  }?:Column{Text("点选国家开始 · ${atlas.countries.size}国 · ${atlas.regions.size}区域 · 架空初始国情",style=MaterialTheme.typography.bodySmall);Text(if(atlas.countryLevel)"国家级底图：区域与国家相同"else"独立行政区地图",style=MaterialTheme.typography.labelSmall);if(home.isNotBlank()&&!showSetup)Button(onClick={showSetup=true},enabled=!saving&&!mapLoading,modifier=Modifier.fillMaxWidth()){Text("统一开局设置")}}
   if(nearby&&focusCountry.isNotEmpty())Text(if(focusBounds!=null)"周边视图 · "+countryName(focusCountry)else "该国暂无领地；可切换全球或选择其他国家",style=MaterialTheme.typography.labelSmall)
+  if(mapLoading)LinearProgressIndicator(Modifier.fillMaxWidth())
+  if(mapError.isNotBlank())Text(mapError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
   if(failure.isNotBlank())Text(failure,modifier=Modifier.testTag("global-atlas-error"),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,maxLines=2)
   if(movingUnit!=null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("点本国安排分段行军 · 点外国预览争夺",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium);TextButton(onClick={movingUnit=null;moveRegion=null}){Text("取消调防")}}
   Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.medium).onSizeChanged{mapSize=it}){
@@ -138,6 +141,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    TextButton(onClick={playing=false;showNeighbors=true},enabled=focusCountry.isNotEmpty()){Text("邻国 · ${neighbors.size}")}
    TextButton(onClick={if(nearby&&focusBounds!=null)focusRevision++ else camera.value=AtlasCamera(.0001)}){Text("复位")}
    TextButton(onClick={playing=false;showMapOptions=true},modifier=Modifier.testTag("global-atlas-display")){Text("图层与显示")}
+   if(onImportMap!=null)TextButton(onClick={playing=false;showImportMap=true},enabled=!saving&&!mapLoading,modifier=Modifier.testTag("global-custom-import")){Text("导入自定义地图")}
   }
   Text(if(saving)"正在保存地图进度…"else campaign?.notes?.lastOrNull()?.take(90)?:("双指缩放、拖动 · 点疆域或城市 · "+if(atlas.countryLevel)"国家级地图"else"独立区域地图"),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
  }
@@ -147,9 +151,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   ChronicleMenuGroup("天下与史册",listOf("天下形势" to {showOverview=true},"疆域回放" to {showHistory=true},"世界事件" to {showEvents=true},"史册与AI" to {showChronicle=true})){showControls=false}
   HorizontalDivider()
   OutlinedButton(onClick={rules=GlobalScenarioRules.from(c);showControls=false;showSettings=true},enabled=!saving,modifier=Modifier.fillMaxWidth().testTag("global-world-settings")){Text("统一世界设置")}
+  if(onImportMap!=null)OutlinedButton(onClick={showControls=false;showImportMap=true},enabled=!saving&&!mapLoading,modifier=Modifier.fillMaxWidth()){Text("导入自定义地图")}
   if(c.powerFantasy)OutlinedButton(onClick={showControls=false;showPerks=true},modifier=Modifier.fillMaxWidth(),enabled=!saving){Text("爽文特权设置")}
  }},confirmButton={TextButton(onClick={showControls=false}){Text("关闭")}})}
- if(showSetup&&campaign==null)AlertDialog(onDismissRequest={if(!saving)showSetup=false},title={Text("统一开局设置")},text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+ if(showImportMap)AlertDialog(onDismissRequest={showImportMap=false},title={Text("导入自定义地图")},text={Text("支持 A+ .map 和兼容 ZIP 地图。导入后切换至该地图对应的纪年；原地图及已保存的历史不删除、不覆盖。")},confirmButton={TextButton(onClick={showImportMap=false;onImportMap?.invoke()},enabled=!saving&&!mapLoading,modifier=Modifier.testTag("global-custom-import-confirm")){Text("选择文件")}},dismissButton={TextButton(onClick={showImportMap=false}){Text("取消")}})
+ if(showSetup&&campaign==null)AlertDialog(onDismissRequest={if(!saving)showSetup=false},title={Text("统一开局设置",modifier=Modifier.testTag("global-setup-title"))},text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
   Text("本国："+countryName(home),style=MaterialTheme.typography.titleMedium)
   Text(if(powerFantasy)"爽文模式 · 独立存档"else"标准模式 · 独立存档")
   Text("地图为架空历史演化底图，开局年份不是历史疆界复原。",style=MaterialTheme.typography.bodySmall)

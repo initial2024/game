@@ -43,7 +43,7 @@ class GlobalCampaignDeviceTest {
    assertEquals(c,normal.open()!!.campaign)
    assertEquals(fantasy,power.open()!!.campaign)
    assertTrue(runCatching{normal.save(atlas,hash,fantasy)}.isFailure)
-   compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){GlobalAtlasPreview(atlas,hash,c,false,{next->withContext(Dispatchers.IO){normal.save(atlas,hash,next)}},{error("No model installed")},{_,_->error("No model installed")},{})}}
+   compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){GlobalAtlasPreview(atlas,hash,c,false,{next->withContext(Dispatchers.IO){normal.save(atlas,hash,next)}},{error("No model installed")},{_,_->error("No model installed")},onClose={})}}
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
    compose.onNodeWithTag("global-atlas-zoom-in").assertIsDisplayed().performClick()
    compose.onNodeWithTag("global-atlas-zoom-out").performClick()
@@ -86,6 +86,8 @@ class GlobalCampaignDeviceTest {
    val c=GlobalScenarioRules().apply(built.atlas,GlobalCampaignEngine.create(built.atlas,built.hash,id,"古代",1000,42))
    store.save(built.atlas,built.hash,c)
    assertEquals(c,store.open()!!.campaign)
+   assertTrue(runCatching{store.import(byteArrayOf(1,2,3,4).inputStream())}.isFailure)
+   assertEquals(c,store.open()!!.campaign)
    val custom=store.import(map().inputStream())
    assertNotEquals(built.hash,custom.hash)
    assertEquals(c,store.openBuiltin().campaign)
@@ -102,15 +104,19 @@ class GlobalCampaignDeviceTest {
    val built=requireNotNull(store.open())
    val id=built.atlas.regions.first().sourceOwner
    val committed=java.util.concurrent.atomic.AtomicReference<GlobalCampaign?>(null)
+   val importRequested=java.util.concurrent.atomic.AtomicBoolean(false)
    compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){
-    GlobalAtlasPreview(built.atlas,built.hash,null,false,{next->withContext(Dispatchers.IO){store.save(built.atlas,built.hash,next)};committed.set(next)},{error("No model installed")},{_,_->error("No model installed")},{})
+    GlobalAtlasPreview(built.atlas,built.hash,null,false,{next->withContext(Dispatchers.IO){store.save(built.atlas,built.hash,next)};committed.set(next)},{error("No model installed")},{_,_->error("No model installed")},onImportMap={importRequested.set(true)},onClose={})
    }}
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
+   compose.onNodeWithTag("global-custom-import").performScrollTo().performClick()
+   compose.onNodeWithTag("global-custom-import-confirm").performClick()
+   assertTrue(importRequested.get())
    compose.onNodeWithTag("global-atlas-search").performClick()
    compose.onNodeWithTag("global-atlas-query").performTextInput(id)
    compose.onNodeWithTag("global-atlas-country-$id").assertIsDisplayed().performClick()
    compose.onNodeWithText("选择本国并设置开局").performScrollTo().performClick()
-   compose.onNodeWithText("统一开局设置").assertIsDisplayed()
+   compose.onNodeWithTag("global-setup-title").assertIsDisplayed()
    compose.onNodeWithText("完整模拟").performScrollTo().performClick()
    compose.onNodeWithText("开启全球纪年").assertIsEnabled().performClick()
    compose.waitUntil(30000){committed.get()!=null&&compose.onAllNodesWithTag("global-atlas-status").fetchSemanticsNodes().isNotEmpty()}

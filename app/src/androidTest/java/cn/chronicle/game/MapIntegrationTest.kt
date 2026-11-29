@@ -32,6 +32,13 @@ class MapIntegrationTest {
  private fun js(code:String):String {val latch=CountDownLatch(1);var result="";compose.runOnUiThread {compose.activity.mapController!!.evaluateForTest(code){result=it;latch.countDown()}};assertTrue("WebView evaluation timeout",latch.await(15,TimeUnit.SECONDS));return result}
  private fun scene()=JSONObject(JSONTokener(js("JSON.stringify(ChronicleMap.exportScenario())")).nextValue() as String)
  private fun ready(vm:GameViewModel){compose.waitUntil(30000){compose.activity.mapController?.let {it.readyRevision==vm.state.value.world?.revision&&it.readySceneId=="game-slot-${vm.state.value.slot}"}==true}}
+ private fun createWorld(vm:GameViewModel,name:String){
+  if(!vm.state.value.paused)compose.runOnUiThread{vm.toggleClock()}
+  compose.waitUntil(30000){!vm.state.value.busy&&!vm.state.value.clockCommitting}
+  assertTrue("No free test slot: "+vm.state.value.slots.map{it.id},vm.state.value.slots.size<8)
+  compose.runOnUiThread{vm.newGame(name,"君主","综合发展","标准","1847",setting=EraRules.ANCIENT)}
+  try{compose.waitUntil(30000){vm.state.value.world?.name==name&&!vm.state.value.busy}}catch(e:Exception){println("MAP_NEW_GAME_FAILURE name=$name actual=${vm.state.value.world?.name} slots=${vm.state.value.slots.map{it.id}} busy=${vm.state.value.busy} committing=${vm.state.value.clockCommitting} message=${vm.state.value.message}");throw e}
+ }
  private fun openMap(){compose.onNodeWithText("世界",useUnmergedTree=true).performClick();compose.onNodeWithText("打开世界舆图").performScrollTo().performClick()}
  private fun touch(selector:String){
   val query="(function(){const e=document.querySelector("+MapBridgePolicy.quoted(selector)+");if(!e)throw Error('missing element');const r=e.getBoundingClientRect();return JSON.stringify({x:r.x+r.width/2,y:r.y+r.height/2,width:innerWidth,height:innerHeight});})()"
@@ -67,7 +74,7 @@ class MapIntegrationTest {
  }
  @Test fun countyCityHasWorkingBuildingsAndPersistsAfterConstruction(){
   val vm=ViewModelProvider(compose.activity)[GameViewModel::class.java];compose.waitUntil(30000){vm.state.value.ready}
-  compose.runOnUiThread{vm.newGame("府县验收国","君主","综合发展","标准","1847",setting=EraRules.ANCIENT)};compose.waitUntil(30000){vm.state.value.world?.name=="府县验收国"&&!vm.state.value.busy};if(!vm.state.value.paused)compose.runOnUiThread{vm.toggleClock()};compose.runOnUiThread{vm.message("")}
+  createWorld(vm,"府县验收国");if(!vm.state.value.paused)compose.runOnUiThread{vm.toggleClock()};compose.runOnUiThread{vm.message("")}
   openMap();ready(vm);val data=scene();assertEquals(171,(0 until data.getJSONArray("groups").length()).count {data.getJSONArray("groups").getJSONObject(it).getString("rank")=="县"})
   fun county(){touch("#search");compose.waitUntil(10000){js("!!document.querySelector('input[type=search]')")=="true"};js("(function(){const e=document.querySelector('input[type=search]');e.value='长安县';e.dispatchEvent(new Event('input',{bubbles:true}));return true})()");compose.waitUntil(10000){js("!!document.querySelector('#panel button.listing[title=\"county-jingji-01\"]')")=="true"};touch("#panel button.listing[title=\"county-jingji-01\"]");compose.waitUntil(10000){compose.onAllNodesWithText("关闭城邑").fetchSemanticsNodes().isNotEmpty()}}
   county();compose.onNodeWithText("长安县",useUnmergedTree=true).assertIsDisplayed();captureMap("county-city-overview")
@@ -79,7 +86,7 @@ class MapIntegrationTest {
  }
  @Test fun mapClickNativeOrderCommitRefreshAndSaveIsolation(){
   val vm=ViewModelProvider(compose.activity)[GameViewModel::class.java];compose.waitUntil(30000){vm.state.value.ready}
-  compose.runOnUiThread{vm.newGame("古代地图国","君主","综合发展","标准","1847",setting=EraRules.ANCIENT)};compose.waitUntil(30000){vm.state.value.world?.name=="古代地图国"&&!vm.state.value.busy};if(!vm.state.value.paused)compose.runOnUiThread {vm.toggleClock()};compose.runOnUiThread{vm.message("")}
+  createWorld(vm,"古代地图国");if(!vm.state.value.paused)compose.runOnUiThread {vm.toggleClock()};compose.runOnUiThread{vm.message("")}
   val a=vm.state.value.slot;openMap();ready(vm);println("MAP_RENDER_DIAGNOSTICS="+js("JSON.stringify({ua:navigator.userAgent,size:[innerWidth,innerHeight],body:[document.body.scrollWidth,document.body.scrollHeight],canvas:document.querySelector('#map').getBoundingClientRect().toJSON(),map:__tianxiaDiagnostics(),error:window.__mapRenderError||null})"));assertEquals("game-slot-$a",scene().getString("id"));assertEquals("古代地图国",scene().getJSONArray("polities").getJSONObject(0).getString("name"));captureMap("map-native-ancient")
   cityClick("澄江城");compose.onNodeWithText("城邑名称").performTextReplacement("澄江新城");compose.onNodeWithText("申请更名 · 5万两").performScrollTo().performClick();compose.onNodeWithText("确认执行").performClick();compose.waitUntil(10000){!vm.state.value.busy&&vm.state.value.world!!.pending.any {it.command.type=="CITY_RENAME"}}
   compose.onNodeWithTag("map-clock").performClick();compose.waitUntil(15000){vm.state.value.world?.cartography?.places?.get("city-r0")?.name=="澄江新城"};compose.onNodeWithTag("map-clock").performClick();ready(vm)
@@ -103,7 +110,7 @@ class MapIntegrationTest {
   val visiblePolities=scene().getJSONArray("polities")
   assertEquals(neighbor,(0 until visiblePolities.length()).map {visiblePolities.getJSONObject(it)}.first {it.getString("id")=="neighbor-1"}.getString("name"))
   touch("""#panel button[data-polity-id="neighbor-1"]""")
-  compose.onNodeWithText("向${neighbor}派使").performScrollTo().performClick()
+  compose.onNodeWithTag("map-target-diplomacy",useUnmergedTree=true).performScrollTo().assertIsEnabled().performClick()
   compose.onNodeWithText("确认执行").performClick()
   compose.waitUntil(10000){vm.state.value.world!!.pending.any {it.command.type=="DIPLOMACY_TARGET"&&it.command.target=="neighbor-1"}}
   compose.runOnUiThread{while(vm.state.value.speed!=4)vm.changeSpeed()}
