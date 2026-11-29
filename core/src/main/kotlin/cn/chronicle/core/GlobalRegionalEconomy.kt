@@ -28,19 +28,21 @@ object GlobalRegionalEconomy {
   return ((if(contested)gross/2 else gross)-level).coerceAtLeast(0)
  }
  fun cost(c:GlobalCampaign,region:String)=if(GlobalCampaignEngine.perk(c,"FREE_BUILD"))0L else 15L*(1+(c.regionalDevelopment[region]?:0))
- fun problem(atlas:GlobalAtlas,c:GlobalCampaign,region:String):String?=when{
+ fun problem(atlas:GlobalAtlas,c:GlobalCampaign,region:String,local:Boolean=false):String?=when{
   !GlobalLifeEngine.canGovern(c)->"当前人物无权开发"
   GlobalCampaignEngine.owners(atlas,c)[region]!=c.home->"仅可开发本国区域"
-  c.wars.any{it.target==region}->"战区暂不可开发"
+  c.wars.any{it.target==region}||region in c.annualContested->"战区暂不可开发"
   (c.regionalDevelopment[region]?:0)>=5->"开发等级已满"
   region !in c.regionalDevelopment&&c.regionalDevelopment.size>=maxDeveloped->"开发区域数量已达上限"
-  c.countries.getValue(c.home).treasury<cost(c,region)->"国库不足"
+  local&&GlobalRegionalFinance.balance(c,region)<cost(c,region)->"地方金库不足"
+  !local&&c.countries.getValue(c.home).treasury<cost(c,region)->"国库不足"
   else->null
  }
- fun invest(atlas:GlobalAtlas,c:GlobalCampaign,region:String):GlobalCampaign{
-  val error=problem(atlas,c,region);require(error==null){error.orEmpty()}
+ fun invest(atlas:GlobalAtlas,c:GlobalCampaign,region:String,local:Boolean=false):GlobalCampaign{
+  val error=problem(atlas,c,region,local);require(error==null){error.orEmpty()}
   val n=c.countries.getValue(c.home);val fee=cost(c,region);val level=(c.regionalDevelopment[region]?:0)+1
-  return c.copy(countries=c.countries+(c.home to n.copy(treasury=n.treasury-fee)),regionalDevelopment=c.regionalDevelopment+(region to level),notes=(c.notes+"【地方】资源开发至${level}级，支出$fee。").takeLast(32))
+  val funded=if(local)GlobalRegionalFinance.spend(c,region,fee)else c.copy(countries=c.countries+(c.home to n.copy(treasury=n.treasury-fee)))
+  return funded.copy(regionalDevelopment=c.regionalDevelopment+(region to level),notes=(c.notes+"【地方】资源开发至${level}级，${if(local)"地方金库"else"国家国库"}支出$fee。").takeLast(32))
  }
  fun income(c:GlobalCampaign,owners:Map<String,String>):Map<String,Long>{
   val contested=c.wars.map{it.target}.toSet()+c.annualContested

@@ -36,7 +36,7 @@ import cn.chronicle.core.*
      Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
       Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(n.name,Modifier.weight(1f),fontWeight=FontWeight.SemiBold);Text(if(n.id==c.home)"本国"else n.territorialStatus,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary)}
       Text("${n.originalRegions} → ${n.currentRegions}区域 · ${n.cities}城 · 驻军${n.units}",style=MaterialTheme.typography.bodySmall)
-      Text("人口 ${n.population} · 国库 ${n.treasury}",style=MaterialTheme.typography.bodySmall)
+      Text("人口 ${n.population} · 国库 ${n.treasury} · 地方金库 ${n.localTreasury}",style=MaterialTheme.typography.bodySmall)
       ChronicleMeter("稳定",n.stability)
      }
     }

@@ -410,21 +410,41 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
      if(c!=null&&GlobalLifeEngine.canGovern(game))TextButton(onClick={if(id==game.home)portA=c.id else portB=c.id;picked=null;showSea=true},enabled=!saving){Text(if(id==game.home)"设为架空本国港口"else"设为架空外国港口")}
      if(s.kind=="country"){
       ChronicleStatGrid(listOf("全国模拟人口" to n.population.toString(),"国家国库" to n.treasury.toString(),"税率" to "${n.tax}%","所属城市" to (cityCounts[id]?:0).toString()))
+      Text("所属地方金库合计：${GlobalRegionalFinance.totalByOwner(game,regionOwner)[id]?:0L}（不计入国家国库）",style=MaterialTheme.typography.bodySmall)
       ChronicleMeter("全国稳定",n.stability);ChronicleMeter("全国繁荣",n.prosperity)
      }else{
       val rid=r?.id?:c?.regionId
       if(atlas.countryLevel)Text("此底图没有独立行政区统计；国库与全国人口不作为地方数据。",style=MaterialTheme.typography.bodySmall)
-      else if(rid!=null){val local=GlobalRegionalEconomy.localEstimate(atlas,game,rid);ChronicleStatGrid(listOf("地区估算人口" to local.population.toString(),"地区城市数" to local.cities.toString(),"地区开发" to "${game.regionalDevelopment[rid]?:0}/5"));Text("按模拟区域权重分配全国人口；非独立财政或历史统计。",style=MaterialTheme.typography.bodySmall)}
+      else if(rid!=null){val local=GlobalRegionalEconomy.localEstimate(atlas,game,rid);ChronicleStatGrid(listOf("地区估算人口" to local.population.toString(),"地区城市数" to local.cities.toString(),"地区开发" to "${game.regionalDevelopment[rid]?:0}/5"));Text("按模拟区域权重分配全国人口；不是历史统计。",style=MaterialTheme.typography.bodySmall)}
       if(c!=null)Text("本城市发展：${game.cities.getValue(c.id).development}/10")
       TextButton(onClick={picked=AtlasSelection("country",id)}){Text("查看所属国家数据")}
      }
      val economyRegion=r?.id?:c?.regionId
      if(economyRegion!=null){
       val resource=GlobalRegionalEconomy.profile(game.seed,economyRegion);val level=game.regionalDevelopment[economyRegion]?:0
-      val contested=game.wars.any{it.target==economyRegion}
+      val contested=game.wars.any{it.target==economyRegion}||economyRegion in game.annualContested
       ChronicleStatGrid(listOf("架空资源" to resource.kind,"开发等级" to "$level/5"))
       Text("潜力 ${resource.potential}/5",style=MaterialTheme.typography.bodySmall)
-      Text("预计年度净收益：${GlobalRegionalEconomy.net(resource,level,contested)}"+if(contested)"（战区减产）"else"",style=MaterialTheme.typography.bodySmall)
+      val net=GlobalRegionalEconomy.net(resource,level,contested)
+      val fund=game.regionalFunds[economyRegion]
+      val balance=GlobalRegionalFinance.balance(game,economyRegion)
+      val retained=minOf(net/2,GlobalRegionalFinance.limit-balance)
+      Text("预计年度净收益：$net · 地方留存 $retained · 上缴中央 ${net-retained}"+if(contested)"（战区减产）"else"",style=MaterialTheme.typography.bodySmall)
+      Text("地方金库：$balance",modifier=Modifier.testTag("regional-treasury"))
+      if(atlas.countryLevel)Text("国家级底图仅提供模拟资源账户，不代表真实行政区财政。",style=MaterialTheme.typography.bodySmall)
+      if(fund?.lastYear!=null)Text("上次年度结算：${fund.lastYear}年 · 留存 ${fund.retained} · 上缴 ${fund.remitted}",style=MaterialTheme.typography.bodySmall)
+      if(id==game.home&&GlobalLifeEngine.canGovern(game)){
+       var amountText by remember(economyRegion){mutableStateOf("15")}
+       OutlinedTextField(amountText,{value->amountText=value.filter{it in '0'..'9'}.take(12)},label={Text("拨款 / 上缴金额")},singleLine=true,modifier=Modifier.fillMaxWidth().testTag("regional-transfer-amount"))
+       val amount=amountText.toLongOrNull()?:0L
+       val grantProblem=GlobalRegionalFinance.transferProblem(atlas,game,economyRegion,amount,true)
+       val remitProblem=GlobalRegionalFinance.transferProblem(atlas,game,economyRegion,amount,false)
+       Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        OutlinedButton(onClick={change{GlobalRegionalFinance.transfer(atlas,game,economyRegion,amount,true)}},enabled=!saving&&grantProblem==null,modifier=Modifier.testTag("regional-grant")){Text("中央拨款")}
+        OutlinedButton(onClick={change{GlobalRegionalFinance.transfer(atlas,game,economyRegion,amount,false)}},enabled=!saving&&remitProblem==null,modifier=Modifier.testTag("regional-remit")){Text("地方上缴")}
+       }
+       if(grantProblem!=null&&remitProblem!=null)Text("拨款：$grantProblem；上缴：$remitProblem",style=MaterialTheme.typography.bodySmall)
+      }
       val original=GlobalStateSuccession.restorationTarget(atlas,game,economyRegion)
       if(original!=null&&original in game.fallenStates&&id==game.home){
        var confirmRestore by remember(economyRegion){mutableStateOf(false)};val reason=GlobalStateSuccession.restoreProblem(atlas,game,economyRegion)
@@ -447,7 +467,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
       if(id==game.home&&GlobalLifeEngine.canGovern(game)&&level<5){
        val price=GlobalRegionalEconomy.cost(game,economyRegion)
        val reason=GlobalRegionalEconomy.problem(atlas,game,economyRegion)
-       OutlinedButton(onClick={change{GlobalRegionalEconomy.invest(atlas,game,economyRegion)}},enabled=!saving&&reason==null){Text("开发地方资源 · $price")}
+       OutlinedButton(onClick={change{GlobalRegionalEconomy.invest(atlas,game,economyRegion)}},enabled=!saving&&reason==null){Text("中央出资开发 · $price")}
+       val localReason=GlobalRegionalEconomy.problem(atlas,game,economyRegion,local=true)
+       OutlinedButton(onClick={change{GlobalRegionalEconomy.invest(atlas,game,economyRegion,local=true)}},enabled=!saving&&localReason==null,modifier=Modifier.testTag("regional-local-invest")){Text("地方出资开发 · $price")}
        if(reason!=null)Text(reason,style=MaterialTheme.typography.bodySmall)
       }
      }
