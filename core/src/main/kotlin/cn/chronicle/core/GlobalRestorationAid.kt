@@ -41,7 +41,7 @@ object GlobalRestorationAid{
  internal fun advanceNpc(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
   if(!c.autonomousWorld||!c.stateSuccession||c.fallenStates.isEmpty()||c.year>=9999)return c
   val owners=GlobalCampaignEngine.owners(atlas,c)
-  val held=atlas.regions.filter{it.sourceOwner in c.fallenStates}.groupBy{it.sourceOwner}
+  val held=atlas.regions.mapNotNull{r->GlobalStateSuccession.restorationTarget(atlas,c,r.id)?.let{it to r}}.groupBy({it.first},{it.second})
   var x=c;var count=0
   for(donor in c.countries.keys.sorted()){
    if(count>=3)break

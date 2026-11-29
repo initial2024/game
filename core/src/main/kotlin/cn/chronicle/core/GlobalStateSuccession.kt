@@ -38,11 +38,16 @@ object GlobalStateSuccession {
    seaAccess=after.seaAccess?.takeUnless{it.defender in fallen},
    notes=(after.notes+lost.map{"【天下】${states.getValue(it).name}失去全部领地；国家身份留档，财政与研究暂停。"}).takeLast(32))
  }
+ fun restorationTarget(atlas:GlobalAtlas,c:GlobalCampaign,region:String):String?{
+  val source=atlas.regions.firstOrNull{it.id==region}?.sourceOwner?:return null
+  if(source in c.fallenStates)return source
+  return c.dynamicCountries.entries.firstOrNull{it.value.region==region&&it.key in c.fallenStates}?.key
+ }
  fun restoreProblem(atlas:GlobalAtlas,c:GlobalCampaign,region:String):String?=restoreProblemFor(atlas,c,region,c.home)
  internal fun restoreProblemFor(atlas:GlobalAtlas,c:GlobalCampaign,region:String,sponsor:String):String?{
   if(!c.stateSuccession||sponsor !in c.countries||sponsor in c.fallenStates)return "未启用兴衰或援助国不存在"
   if(sponsor==c.home&&!GlobalLifeEngine.canGovern(c))return "当前无统治权"
-  val original=atlas.regions.firstOrNull{it.id==region}?.sourceOwner?:return "区域不存在"
+  val original=restorationTarget(atlas,c,region)?:return "没有符合条件的亡国原属领地"
   val owners=GlobalCampaignEngine.owners(atlas,c)
   if(original !in c.fallenStates||owners[region]!=sponsor)return "仅可释放援助国掌控的亡国原属领地"
   if(owners.values.count{it==sponsor}<=1)return "不能释放援助国最后领地"
@@ -56,14 +61,14 @@ object GlobalStateSuccession {
  fun restore(atlas:GlobalAtlas,c:GlobalCampaign,region:String):GlobalCampaign=restoreFor(atlas,c,region,c.home)
  internal fun restoreFor(atlas:GlobalAtlas,c:GlobalCampaign,region:String,sponsor:String):GlobalCampaign{
   val reason=restoreProblemFor(atlas,c,region,sponsor);require(reason==null){reason.orEmpty()}
-  val original=atlas.regions.first{it.id==region}.sourceOwner
+  val original=restorationTarget(atlas,c,region)?:error("亡国身份不存在")
   val home=c.countries.getValue(sponsor);val other=c.countries.getValue(original)
   val count=GlobalCampaignEngine.owners(atlas,c).values.count{it==sponsor}
   val transfer=minOf(home.population/count,home.population-1,100000000000L-other.population)
   val grant=restoreFee
   val next=c.copy(fallenStates=c.fallenStates-original,
    stateHistory=(c.stateHistory+GlobalStateRecord(original,c.year,c.month,true,sponsor)).takeLast(historyLimit),
-   warOwners=c.warOwners-region,regionOwners=c.regionOwners-region,
+   warOwners=if(atlas.regions.first{it.id==region}.sourceOwner==original)c.warOwners-region else c.warOwners+(region to original),regionOwners=c.regionOwners-region,
    countries=c.countries+(sponsor to home.copy(treasury=home.treasury-grant,population=home.population-transfer))+
      (original to other.copy(treasury=other.treasury+grant,population=other.population+transfer,stability=maxOf(40,other.stability))),
    diplomacy=if(sponsor==c.home)c.diplomacy+(original to 60)else c.diplomacy,
@@ -74,11 +79,11 @@ object GlobalStateSuccession {
  internal fun advanceNpc(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
   if(!c.stateSuccession||!c.autonomousWorld||c.fallenStates.isEmpty()||c.year>=9999)return c
   var x=c;var restored=0;val used=mutableSetOf<String>()
-  val candidates=atlas.regions.filter{it.sourceOwner in c.fallenStates}.sortedBy{it.id}
+  val candidates=atlas.regions.filter{restorationTarget(atlas,c,it.id)!=null}.sortedBy{it.id}
   val offset=if(candidates.isEmpty())0 else Math.floorMod(c.year,candidates.size)
   for(region in candidates.drop(offset)+candidates.take(offset)){
    if(restored>=2)break
-   val original=region.sourceOwner
+   val original=restorationTarget(atlas,x,region.id)?:continue
    if(original !in x.fallenStates)continue
    val recent=x.stateHistory.lastOrNull{it.country==original}
    if(recent!=null&&recent.year>=x.year)continue

@@ -16,8 +16,8 @@ import cn.chronicle.core.*
  val camera=remember(atlas){mutableStateOf(AtlasCamera())}
  AlertDialog(onDismissRequest=onClose,title={Text("疆域历史回放")},text={Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
   Text("${frame.year}年${frame.month+1}月 · ${index+1}/${frames.size}",style=MaterialTheme.typography.titleSmall)
-  Text("只读疆域快照；国名采用原始地图，不代表该时点人口、军队或财政。旧档启用前的历史无法追溯。",style=MaterialTheme.typography.bodySmall)
-  AtlasMapSurface(atlas,owners,c.home,"",false,false,emptySet(),emptyList(),camera,{},Modifier.fillMaxWidth().height(240.dp).testTag("territory-history-map"),null,"疆域",true,null)
+  Text("只读疆域快照；国名采用当前存档名称，不代表该时点人口、军队或财政。旧档启用前的历史无法追溯。",style=MaterialTheme.typography.bodySmall)
+  AtlasMapSurface(atlas,owners,c.home,"",false,false,emptySet(),emptyList(),camera,{},Modifier.fillMaxWidth().height(240.dp).testTag("territory-history-map"),null,"疆域",true,null,countryLabels=c.countries.mapValues{it.value.name})
   if(frames.size>1)Slider(value=index.toFloat(),onValueChange={index=it.toInt().coerceIn(0,frames.lastIndex)},valueRange=0f..frames.lastIndex.toFloat(),steps=(frames.size-2).coerceAtLeast(0))
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
    TextButton(onClick={index=(index-1).coerceAtLeast(0)},enabled=index>0){Text("上一帧")}
