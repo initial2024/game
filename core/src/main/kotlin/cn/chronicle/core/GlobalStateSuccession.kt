@@ -41,7 +41,7 @@ object GlobalStateSuccession {
  fun restorationTarget(atlas:GlobalAtlas,c:GlobalCampaign,region:String):String?{
   val source=atlas.regions.firstOrNull{it.id==region}?.sourceOwner?:return null
   if(source in c.fallenStates)return source
-  return c.dynamicCountries.entries.firstOrNull{it.value.region==region&&it.key in c.fallenStates}?.key
+  return c.dynamicCountries.entries.firstOrNull{region in it.value.foundingRegions&&it.key in c.fallenStates}?.key
  }
  fun restoreProblem(atlas:GlobalAtlas,c:GlobalCampaign,region:String):String?=restoreProblemFor(atlas,c,region,c.home)
  internal fun restoreProblemFor(atlas:GlobalAtlas,c:GlobalCampaign,region:String,sponsor:String):String?{

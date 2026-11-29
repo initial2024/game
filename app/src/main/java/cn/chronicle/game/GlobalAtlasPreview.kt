@@ -270,6 +270,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     GlobalPersonFields(personName,{personName=it},personRole,{personRole=it},personAge,{personAge=it})
     Button(onClick={change{GlobalLifeEngine.newPerson(game,personName.trim(),personRole,personAge.toInt())}},enabled=!saving&&GlobalLifeEngine.nameValid(personName.trim())&&personAge.toIntOrNull()?.let{it in 18..65}==true){Text("开启新人生")}
    }
+   if(game.reigns.isNotEmpty()){HorizontalDivider();Text("王统与君主交接",style=MaterialTheme.typography.titleMedium);game.reigns.asReversed().take(12).forEach{r->Text("第${r.lineage}系 · ${r.name} · ${r.accession}");Text("${r.startYear}年${r.startMonth+1}月 — "+(r.endYear?.let{"${it}年${(r.endMonth?:0)+1}月 · ${r.endReason}"}?:"在位"),style=MaterialTheme.typography.bodySmall)}}
    game.lifeRecords.asReversed().take(12).forEach{r->HorizontalDivider();Text("${r.name} · ${r.title} · ${r.reason}",style=MaterialTheme.typography.titleSmall);Text("${r.startYear}—${r.endYear} · ${r.age}岁${if(r.assisted)" · 爽文模式"else""}");r.facts.forEach{Text(it,style=MaterialTheme.typography.bodySmall)}}
    if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
   }},confirmButton={TextButton(onClick={showLife=false},enabled=!saving){Text("关闭")}})
@@ -368,10 +369,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
       }
       if(id==game.home&&game.stateSuccession&&GlobalLifeEngine.canGovern(game)){
        var confirmIndependent by remember(economyRegion){mutableStateOf(false)}
-       val reason=GlobalIndependenceEngine.problem(atlas,game,economyRegion)
+       var independenceGroup by remember(economyRegion){mutableStateOf(setOf(economyRegion))}
+       val reason=if(confirmIndependent)GlobalIndependenceEngine.groupProblem(atlas,game,economyRegion,independenceGroup)else GlobalIndependenceEngine.problem(atlas,game,economyRegion)
        if(!confirmIndependent)OutlinedButton(onClick={confirmIndependent=true},enabled=!saving&&reason==null){Text("允许该地区独立")}else{
-        Text("该区域及城市将成为新国家，按领地比例划拨人口和财政；原国家身份保留。")
-        TextButton(onClick={change{GlobalIndependenceEngine.release(atlas,game,economyRegion)};confirmIndependent=false;picked=null},enabled=!saving&&reason==null){Text("确认建立新国家")}
+        Text("选择连续接壤的1—4个区域，按领地比例划拨人口和财政；原国家身份保留。")
+        independenceGroup.sorted().forEach{rid->TextButton(onClick={independenceGroup=if(rid==economyRegion)setOf(economyRegion)else independenceGroup-rid},enabled=rid!=economyRegion){Text("已选："+(regions[rid]?.sourceName?:rid))}}
+        GlobalIndependenceEngine.candidates(atlas,game,economyRegion,independenceGroup).take(24).forEach{rid->TextButton(onClick={independenceGroup=independenceGroup+rid}){Text("添加："+(regions[rid]?.sourceName?:rid))}}
+        TextButton(onClick={val group=independenceGroup.toSet();change{GlobalIndependenceEngine.releaseGroup(atlas,game,economyRegion,group)};confirmIndependent=false;picked=null},enabled=!saving&&reason==null){Text("确认建立新国家 · ${independenceGroup.size}区域")}
         TextButton(onClick={confirmIndependent=false}){Text("取消")}
        }
        if(reason!=null)Text(reason,style=MaterialTheme.typography.bodySmall)
@@ -421,6 +425,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
        if(pact!=null){Text("盟约有效 · 至${pact.untilYear}年初");TextButton(onClick={change{GlobalAllianceEngine.leave(game,id)}},enabled=!saving){Text("退出盟约")}}
        else{val reason=GlobalAllianceEngine.problem(game,game.home,id);OutlinedButton(onClick={change{GlobalAllianceEngine.sign(game,id)}},enabled=!saving&&reason==null){Text("签订五年盟约 · 双方各15")};if(reason!=null)Text(reason,style=MaterialTheme.typography.bodySmall)}
        Text("盟约禁止双方陆战与海战，不自动参战。",style=MaterialTheme.typography.bodySmall)
+       if(game.dynamicCountries[id]?.parent==game.home){var confirmUnion by remember(id){mutableStateOf(false)};val unionReason=GlobalReunificationEngine.problem(atlas,game,id);if(!confirmUnion)OutlinedButton(onClick={confirmUnion=true},enabled=!saving&&unionReason==null){Text("协商和平归并")}else{Text("需高友好度与共同接壤。新国家全部现有领土归回原国家，保留历史身份；财政与人口按规则移交。");TextButton(onClick={change{GlobalReunificationEngine.merge(atlas,game,id)};confirmUnion=false;picked=null},enabled=!saving&&unionReason==null){Text("确认和平归并")};TextButton(onClick={confirmUnion=false}){Text("取消")}};if(unionReason!=null)Text(unionReason,style=MaterialTheme.typography.bodySmall)}
        val protectorate=game.protectorates.firstOrNull{GlobalNpcEngine.pair(it.protector,it.subject)==GlobalNpcEngine.pair(game.home,id)}
        if(protectorate!=null){Text("保护协议：${countryName(protectorate.protector)}保护${countryName(protectorate.subject)} · 至${protectorate.untilYear}年初");TextButton(onClick={change{GlobalProtectionEngine.leave(game,id)}},enabled=!saving){Text("解除保护关系")}}else{
         val take=GlobalProtectionEngine.problem(atlas,game,game.home,id,borders);val ask=GlobalProtectionEngine.problem(atlas,game,id,game.home,borders)

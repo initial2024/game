@@ -14,7 +14,7 @@ object GlobalCountryOverview{
  // Derived view only: does not remove country identities or modify save references.
  fun summarize(atlas:GlobalAtlas,c:GlobalCampaign):List<GlobalCountrySummary>{
   val owners=GlobalCampaignEngine.owners(atlas,c)
-  val original=atlas.regions.groupingBy{it.sourceOwner}.eachCount()+c.dynamicCountries.keys.associateWith{1}
+  val original=atlas.regions.groupingBy{it.sourceOwner}.eachCount()+c.dynamicCountries.mapValues{it.value.foundingRegions.size}
   val current=owners.values.groupingBy{it}.eachCount()
   val cities=atlas.cities.mapNotNull{owners[it.regionId]}.groupingBy{it}.eachCount()
   val units=c.units.filter{owners[it.region]==it.owner}.groupingBy{it.owner}.eachCount()

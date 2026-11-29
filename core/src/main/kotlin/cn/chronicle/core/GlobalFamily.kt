@@ -75,7 +75,7 @@ object GlobalFamilyEngine {
   val country=next.countries.getValue(c.home)
   val states=if(disputed)next.countries+(c.home to country.copy(stability=(country.stability-3).coerceAtLeast(0)))else next.countries
   val result=next.copy(actor=next.actor!!.copy(ability=child.education,wealth=(p.wealth+child.savings).coerceAtMost(1000000L)),children=c.children.map{if(it.id==id)it.copy(inherited=true)else it},countries=states)
-  return note(result,"【家族】${child.name}承接个人财产与生涯；国家国库不属于个人遗产。"+if(disputed)"另选已成年指定继承人之外的人物，稳定下降3。"else"")
+  return note(GlobalReignEngine.inherit(c,result),"【家族】${child.name}承接个人财产与生涯；国家国库不属于个人遗产。"+if(disputed)"另选已成年指定继承人之外的人物，稳定下降3。"else"")
  }
  fun verify(c:GlobalCampaign){
   val people=(c.lifeRecords.map{it.id}+listOfNotNull(c.actor?.id)).toSet()
