@@ -46,6 +46,29 @@ class GlobalTimelineTest {
   assertTrue(x.annualConflicts.isEmpty())
   GlobalCampaignEngine.verify(atlas,x,hash)
  }
+ @Test fun territoryOverviewPreservesIdentityAfterTotalSandboxAnnexation(){
+  val c=game().copy(powerFantasy=true)
+  val initial=GlobalCountryOverview.summarize(atlas,c)
+  assertEquals(2,initial.first{it.id=="b"}.currentRegions)
+  val annex=GlobalCampaignEngine.annexRegion(atlas,GlobalCampaignEngine.annexRegion(atlas,c,"rb"),"rc")
+  val summary=GlobalCountryOverview.summarize(atlas,annex)
+  assertEquals(3,summary.first{it.id=="a"}.currentRegions)
+  assertEquals("失去全部领地",summary.first{it.id=="b"}.territorialStatus)
+  assertEquals(c.countries.keys,annex.countries.keys)
+  GlobalCampaignEngine.verify(atlas,annex,hash)
+ }
+ @Test fun peaceDoesNotEraseCurrentYearTradeImpact(){
+  var c=game()
+  c=GlobalCampaignEngine.envoy(GlobalCampaignEngine.envoy(c,"b"),"b")
+  c=GlobalTradeEngine.open(c,"b")
+  val war=GlobalWarEngine.declare(atlas,c,"rb")
+  var peace=GlobalPeaceEngine.negotiate(war,"b")
+  repeat(6){peace=GlobalCampaignEngine.envoy(peace,"b")}
+  assertTrue(GlobalTradeEngine.active(peace,"b"))
+  assertEquals(peace.countries,GlobalTradeEngine.settle(peace,GlobalConflictYear.pairs(peace)).countries)
+  assertTrue(GlobalTradeEngine.settle(peace).countries.getValue("a").treasury>peace.countries.getValue("a").treasury)
+  GlobalCampaignEngine.verify(atlas,peace,hash)
+ }
  @Test fun annexSnapshotsDoNotMutatePreviousState(){
   val c=game().copy(powerFantasy=true)
   val annex=GlobalCampaignEngine.annexRegion(atlas,c,"rb")

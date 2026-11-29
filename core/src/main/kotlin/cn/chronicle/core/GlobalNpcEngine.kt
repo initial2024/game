@@ -79,7 +79,7 @@ object GlobalNpcEngine {
    x=x.copy(marches=x.marches+GlobalMarch(unit.id,target.second));redeployed++
   }
   if(recruitment==0&&diplomacy==0&&trades==0&&redeployed==0)return x
-  return x.copy(notes=(x.notes+"【世界】NPC新建编制$recruitment，调防$redeployed，外交变化$diplomacy，跨境贸易$trades项，合计收益$total。").takeLast(32))
+  return x.copy(notes=(x.notes+"【世界】NPC新建编制$recruitment，调防$redeployed，外交变化$diplomacy，跨境贸易${trades}项，合计收益$total。").takeLast(32))
  }
  fun verify(c:GlobalCampaign){
   require(c.foreignRelations.size<=limit&&c.foreignRelations.map{it.first to it.second}.distinct().size==c.foreignRelations.size)

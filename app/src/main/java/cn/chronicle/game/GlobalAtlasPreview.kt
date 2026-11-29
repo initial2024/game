@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  val scope=rememberCoroutineScope();var campaign by remember(hash){mutableStateOf(initial)};var saving by remember(hash){mutableStateOf(false)};var failure by remember(hash){mutableStateOf("")}
  var personName by remember(hash){mutableStateOf("无名君主")};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf("30")};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)};var attackUnits by remember(hash){mutableStateOf<Set<Int>>(emptySet())}
  var era by remember(hash){mutableStateOf("古代")};var year by remember(hash){mutableStateOf("1000")};var newName by remember(hash){mutableStateOf("")}
+ var showOverview by remember(hash){mutableStateOf(false)}
  var showHistory by remember(hash){mutableStateOf(false)}
  var playing by remember(hash){mutableStateOf(false)}
  var speed by remember(hash){mutableStateOf(1)}
@@ -51,7 +52,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var showSearch by remember(atlas){mutableStateOf(false)}
  var movingUnit by remember(hash){mutableStateOf<Int?>(null)}
  var moveRegion by remember(hash){mutableStateOf<String?>(null)}
- BackHandler {if(!saving){playing=false;when{showHistory->showHistory=false;moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ BackHandler {if(!saving){playing=false;when{showOverview->showOverview=false;showHistory->showHistory=false;moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf("")}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
@@ -68,7 +69,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   picked=s;selected=owner(s).orEmpty()
  }
  fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
- val dialogOpen=showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
+ val dialogOpen=showOverview||showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
  LaunchedEffect(dialogOpen){if(dialogOpen)playing=false}
  LaunchedEffect(hash,playing,speed,dialogOpen){if(playing)while(isActive){delay(1800L/speed);val current=campaign;if(current==null||current.year>=9999){playing=false;break};if(!saving&&!dialogOpen&&playing)change(auto=true){GlobalCampaignEngine.advanceMonth(atlas,current)}}}
  val regionCounts=remember(regionOwner){regionOwner.values.groupingBy{it}.eachCount()}
@@ -95,6 +96,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     TextButton(onClick={showSea=true},enabled=!saving){Text("海贸与舰队")}
     TextButton(onClick={showChronicle=true},enabled=!saving){Text("史册与AI")}
     TextButton(onClick={playing=false;showHistory=true},enabled=!saving){Text("疆域回放")}
+    TextButton(onClick={playing=false;showOverview=true},enabled=!saving){Text("天下形势")}
     TextButton(onClick={change{c.copy(continuousWars=!c.continuousWars)}},enabled=!saving){Text(if(c.continuousWars)"跨月战争：开" else "跨月战争：关")}
     TextButton(onClick={change{GlobalNpcEngine.setAutonomy(c,!c.autonomousWorld)}},enabled=!saving){Text(if(c.autonomousWorld)"自主世界：开" else "自主世界：关")}
     if(c.powerFantasy)TextButton(onClick={showPerks=true},enabled=!saving){Text("爽文特权设置")}
@@ -119,6 +121,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   }
   Text(if(saving)"正在保存地图进度…"else campaign?.notes?.lastOrNull()?.take(90)?:("双指缩放、拖动 · 点疆域或城市 · "+if(atlas.countryLevel)"国家级地图"else"独立区域地图"),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
  }
+ if(showOverview)campaign?.let{game->GlobalCountryOverviewDialog(atlas,game,{id->showOverview=false;select(AtlasSelection("country",id))}){showOverview=false}}
  if(showHistory)campaign?.let{game->GlobalTerritoryReplay(atlas,game){showHistory=false}}
  if(showSearch)AlertDialog(onDismissRequest={showSearch=false},title={Text("地图检索")},text={Column(Modifier.fillMaxWidth().heightIn(max=420.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(tab=="国家",{tab="国家";query=""},label={Text("国家")});FilterChip(tab=="城市",{tab="城市";query=""},label={Text("城市")})}
@@ -320,6 +323,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
      }
     }else{
      val n=game.countries.getValue(id)
+     if((regionCounts[id]?:0)==0)Text("当前无归属领地；国家身份及既有记录保留。",style=MaterialTheme.typography.bodySmall)
      TextButton(onClick={picked=null;chatCountry=id},enabled=!saving){Text("与该国虚构角色交谈")}
      if(c!=null&&GlobalLifeEngine.canGovern(game))TextButton(onClick={if(id==game.home)portA=c.id else portB=c.id;picked=null;showSea=true},enabled=!saving){Text(if(id==game.home)"设为架空本国港口"else"设为架空外国港口")}
      Text("模拟人口${n.population} · 国库${n.treasury} · 税率${n.tax}% · 稳定${n.stability} · 繁荣${n.prosperity}")

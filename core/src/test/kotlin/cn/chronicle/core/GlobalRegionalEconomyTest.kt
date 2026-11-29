@@ -5,6 +5,19 @@ class GlobalRegionalEconomyTest{
  private fun square(x:Double)=AtlasPolygon(listOf(listOf(AtlasPoint(x,0.0),AtlasPoint(x+1,0.0),AtlasPoint(x+1,1.0),AtlasPoint(x,1.0),AtlasPoint(x,0.0))))
  private val atlas=GlobalAtlas(listOf(AtlasCountry("a","A",listOf(square(0.0))),AtlasCountry("b","B",listOf(square(1.0),square(2.0)))),listOf(AtlasRegion("ra","A","a",listOf(square(0.0))),AtlasRegion("rb","B","b",listOf(square(1.0))),AtlasRegion("rc","C","b",listOf(square(2.0)))),emptyList(),emptyList(),false)
  private val hash="a".repeat(64)
+ @Test fun npcInvestmentUsesRealBudgetAndSkipsContestedRegions(){
+  var c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42)
+  c=c.copy(countries=c.countries.mapValues{(_,n)->n.copy(treasury=500,stability=80)})
+  assertEquals(c,GlobalRegionalEconomy.advanceNpc(atlas,c))
+  c=c.copy(autonomousWorld=true)
+  val next=GlobalRegionalEconomy.advanceNpc(atlas,c,setOf("rb"))
+  assertEquals(mapOf("rc" to 1),next.regionalDevelopment)
+  assertEquals(485L,next.countries.getValue("b").treasury)
+  assertEquals(c.countries.getValue("a"),next.countries.getValue("a"))
+  assertEquals(next,GlobalRegionalEconomy.advanceNpc(atlas,c,setOf("rb")))
+  assertEquals(c,GlobalRegionalEconomy.advanceNpc(atlas,c,setOf("rb","rc")))
+  GlobalCampaignEngine.verify(atlas,next,hash)
+ }
  @Test fun investmentAndAnnualIncomeFollowCurrentOwner(){
   var c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42)
   c=c.copy(countries=c.countries+("a" to c.countries.getValue("a").copy(treasury=5000)))

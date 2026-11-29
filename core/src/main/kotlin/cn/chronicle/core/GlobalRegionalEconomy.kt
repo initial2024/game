@@ -29,7 +29,7 @@ object GlobalRegionalEconomy {
  fun invest(atlas:GlobalAtlas,c:GlobalCampaign,region:String):GlobalCampaign{
   val error=problem(atlas,c,region);require(error==null){error.orEmpty()}
   val n=c.countries.getValue(c.home);val fee=cost(c,region);val level=(c.regionalDevelopment[region]?:0)+1
-  return c.copy(countries=c.countries+(c.home to n.copy(treasury=n.treasury-fee)),regionalDevelopment=c.regionalDevelopment+(region to level),notes=(c.notes+"【地方】资源开发至$level级，支出$fee。").takeLast(32))
+  return c.copy(countries=c.countries+(c.home to n.copy(treasury=n.treasury-fee)),regionalDevelopment=c.regionalDevelopment+(region to level),notes=(c.notes+"【地方】资源开发至${level}级，支出$fee。").takeLast(32))
  }
  fun income(c:GlobalCampaign,owners:Map<String,String>):Map<String,Long>{
   val contested=c.wars.map{it.target}.toSet()+c.annualContested
@@ -39,6 +39,31 @@ object GlobalRegionalEconomy {
    totals[owner]=(totals[owner]?:0L)+net(profile(c.seed,region),level,region in contested)
   }
   return totals
+ }
+ // NPC investment uses normal prices, never the player's fantasy perk.
+ fun advanceNpc(atlas:GlobalAtlas,c:GlobalCampaign,blockedRegions:Set<String> = emptySet()):GlobalCampaign{
+  if(!c.autonomousWorld||c.year>=9999)return c
+  val owners=GlobalCampaignEngine.owners(atlas,c)
+  val contested=blockedRegions+c.annualContested+c.wars.map{it.target}
+  val states=c.countries.toMutableMap();val levels=c.regionalDevelopment.toMutableMap()
+  val byOwner=owners.entries.groupBy({it.value},{it.key})
+  val ids=states.keys.filter{it!=c.home}.sorted()
+  if(ids.isEmpty())return c
+  val offset=Math.floorMod(c.year,ids.size)
+  var built=0;var spent=0L
+  for(id in ids.drop(offset)+ids.take(offset)){
+   if(built>=4)break
+   val n=states.getValue(id)
+   if(n.stability<60||n.treasury<215L||c.wars.any{it.attacker==id||it.defender==id})continue
+   val choice=byOwner[id].orEmpty().asSequence().filter{region->
+    val level=levels[region]?:0
+    region !in contested&&level<5&&(region in levels||levels.size<maxDeveloped)&&n.treasury>=200L+15L*(level+1)
+   }.minWithOrNull(compareByDescending<String>{profile(c.seed,it).potential}.thenBy{levels[it]?:0}.thenBy{it})?:continue
+   val level=(levels[choice]?:0)+1;val fee=15L*level
+   levels[choice]=level;states[id]=n.copy(treasury=n.treasury-fee);built++;spent+=fee
+  }
+  if(built==0)return c
+  return c.copy(countries=states.toMap(),regionalDevelopment=levels.toMap(),notes=(c.notes+"【地方】NPC资源开发${built}项，合计支出$spent。").takeLast(32))
  }
  fun verify(atlas:GlobalAtlas,c:GlobalCampaign){
   val ids=atlas.regions.map{it.id}.toSet()
