@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -44,8 +45,6 @@ import kotlinx.coroutines.withContext
 
 private val LocalGameWorld=staticCompositionLocalOf<World?> {null}
 private val LocalWorldSetting=staticCompositionLocalOf {"工业初兴"}
-private val Gold=Color(0xFFD9BB7A)
-private val Jade=Color(0xFF91C9BA)
 class MainActivity:ComponentActivity() {
  private var vm:GameViewModel?=null
  var mapController:MapWebController?=null
@@ -58,15 +57,15 @@ class MainActivity:ComponentActivity() {
 @Composable fun Chronicle(vm:GameViewModel) {
  val ui by vm.state.collectAsStateWithLifecycle(); val ctx=LocalContext.current
  val prefs=remember { ctx.getSharedPreferences("appearance",0) }
- var theme by rememberSaveable { mutableIntStateOf(prefs.getInt("theme",0)) }
- var scale by rememberSaveable { mutableFloatStateOf(prefs.getFloat("scale",1f)) }
+ var theme by rememberSaveable { mutableIntStateOf(prefs.getInt("theme",0).coerceIn(0,2)) }
+ var scale by rememberSaveable { mutableFloatStateOf(prefs.getFloat("scale",1f).coerceIn(.85f,1.3f)) }
  var tab by rememberSaveable { mutableIntStateOf(4) }
  var regionRequest by rememberSaveable { mutableIntStateOf(-1) }
  var new by rememberSaveable { mutableStateOf(false) }
  val planState=remember(ui.slot) { mutableStateOf<Preview?>(null) }; var plan by planState; var expected by remember(ui.slot) { mutableLongStateOf(0) };var decreePerson by remember(ui.slot) {mutableStateOf<Int?>(null)};var decreeText by remember(ui.slot) {mutableStateOf("")};var planSlot by remember(ui.slot) {mutableIntStateOf(0)}
  LaunchedEffect(ui.world==null) { if(ui.world==null)planState.value=null }
- val schemes=listOf(darkColorScheme(primary=Gold,secondary=Jade,background=Color(0xFF101D1C),surface=Color(0xFF192B29),surfaceVariant=Color(0xFF253A35),surfaceContainer=Color(0xFF192B29),surfaceContainerHigh=Color(0xFF203631),surfaceContainerHighest=Color(0xFF29423B),primaryContainer=Color(0xFF3C4B34),secondaryContainer=Color(0xFF29463E),onPrimary=Color(0xFF17261F)), lightColorScheme(primary=Color(0xFF546839),secondary=Color(0xFF326759),background=Color(0xFFF6F3EA),surface=Color(0xFFFFFDF7)), darkColorScheme(primary=Color(0xFFC8BA86),secondary=Color(0xFFABC09B),background=Color(0xFF22291F),surface=Color(0xFF30392A)))
- MaterialTheme(colorScheme=schemes[theme.coerceIn(0,2)]) {
+
+ MaterialTheme(colorScheme=ChronicleAppearance.scheme(theme),shapes=ChronicleAppearance.shapes) {
   val d=LocalDensity.current
   CompositionLocalProvider(LocalDensity provides Density(d.density,d.fontScale*scale),LocalWorldSetting provides (ui.world?.setting?:"工业初兴"),LocalGameWorld provides ui.world) {
    var showMessage by remember {mutableStateOf(false)}
@@ -78,14 +77,14 @@ class MainActivity:ComponentActivity() {
    LaunchedEffect(planState.value) {android.util.Log.i("ChronicleOrder","confirmation effect present=${planState.value!=null} identity=${System.identityHashCode(planState)} slot=${ui.slot}");if(planState.value!=null)android.util.Log.i("ChronicleOrder","native confirmation composed commands=${planState.value!!.commands.map {it.type}} slot=${ui.slot}") }
    val pageState=rememberSaveableStateHolder()
    Scaffold(bottomBar={
-    NavigationBar(containerColor=MaterialTheme.colorScheme.surface) { listOf(4 to ("地图" to Icons.Outlined.Map),0 to ("剧情" to Icons.Outlined.AutoStories),1 to ("朝政" to Icons.Outlined.AccountBalance),2 to ("世界" to Icons.Outlined.Public),3 to ("档案" to Icons.Outlined.Inventory2)).forEach { (i,pair) -> val (s,icon)=pair; NavigationBarItem(modifier=Modifier.testTag("nav-$i"),selected=tab==i,onClick={tab=i},icon={Icon(icon,s)},label={Text(s)},enabled=ui.ready&&ui.world!=null&&!ui.busy) } }
+    if(ui.world!=null)NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp) { listOf(4 to ("地图" to Icons.Outlined.Map),0 to ("剧情" to Icons.Outlined.AutoStories),1 to ("朝政" to Icons.Outlined.AccountBalance),2 to ("世界" to Icons.Outlined.Public),3 to ("档案" to Icons.Outlined.Inventory2)).forEach { (i,pair) -> val (s,icon)=pair; NavigationBarItem(modifier=Modifier.testTag("nav-$i"),selected=tab==i,onClick={tab=i},icon={Icon(icon,s)},label={Text(s)},enabled=ui.ready&&ui.world!=null&&!ui.busy) } }
    }) { padding ->
     Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
      val w=ui.world
      if(tab!=4||w==null){
      Row(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
-      Icon(Icons.Outlined.Landscape,"山河纪年",tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(30.dp));Spacer(Modifier.width(10.dp))
-      Column(Modifier.weight(1f)) { Text("山 河 纪 年",style=MaterialTheme.typography.titleLarge,fontFamily=FontFamily.Serif); Text(ui.world?.let { "${it.name}  /  ${it.date}" }?:"CHRONICLE AI · 离线历史策略",modifier=Modifier.testTag("world-header"),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary) }
+      androidx.compose.foundation.Image(painterResource(R.drawable.ic_shanhe),"山河纪年",Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)));Spacer(Modifier.width(10.dp))
+      Column(Modifier.weight(1f)) { Text("山河纪年",style=MaterialTheme.typography.titleLarge,fontFamily=FontFamily.Serif,fontWeight=FontWeight.SemiBold); Text(ui.world?.let { "${it.name}  /  ${it.date}" }?:"CHRONICLE AI · 离线历史策略",modifier=Modifier.testTag("world-header"),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary) }
       if(ui.busy) CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)
      }
      HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.4f))
@@ -93,7 +92,7 @@ class MainActivity:ComponentActivity() {
      if(ui.message.isNotBlank()) Surface(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.secondaryContainer) {Row(Modifier.padding(start=16.dp),verticalAlignment=Alignment.CenterVertically) {Text(ui.message,Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall);TextButton(onClick={showMessage=true}){Text("详情")};IconButton(onClick={vm.message("")}){Icon(Icons.Outlined.Close,"关闭反馈")}}}
      }
      if(!ui.ready) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
-     else if(w==null) Welcome { new=true }
+     else if(w==null) ChronicleWelcome { new=true }
      else pageState.SaveableStateProvider(tab) { when(tab) {
       0 -> Story(w,ui,vm,::ask,{ preview -> expected=w.revision;plan=preview },{ tab=4 })
       1 -> Court(w,::ask,vm)
@@ -111,10 +110,8 @@ class MainActivity:ComponentActivity() {
   }
  }
 }
-@Composable private fun Welcome(start:()->Unit) { Column(Modifier.fillMaxSize().padding(28.dp),verticalArrangement=Arrangement.Center) { Mountains(); Spacer(Modifier.height(24.dp));Text("一纸诏令，\n山河自此不同。",style=MaterialTheme.typography.headlineLarge,fontFamily=FontFamily.Serif);Spacer(Modifier.height(16.dp));Text("在地图上选择疆域、府县、军队和列国。古代王朝或工业初兴，由你选择；剧情、朝政和人物面板辅助地图决策。\n\n无需联网或模型，每一步都有规则，每个决定都会留下记录。",color=MaterialTheme.colorScheme.onSurfaceVariant);Spacer(Modifier.height(24.dp));Button(onClick=start,modifier=Modifier.fillMaxWidth()) { Text("开启纪年") } } }
-@Composable private fun Mountains() { val c=MaterialTheme.colorScheme.secondary; val g=MaterialTheme.colorScheme.primary; Canvas(Modifier.fillMaxWidth().height(100.dp)) { drawCircle(g.copy(alpha=.65f),15.dp.toPx(),Offset(size.width*.79f,size.height*.22f)); val p=Path().apply {moveTo(0f,size.height);lineTo(size.width*.2f,size.height*.45f);lineTo(size.width*.35f,size.height*.7f);lineTo(size.width*.53f,size.height*.1f);lineTo(size.width*.8f,size.height*.75f);lineTo(size.width,size.height*.4f);lineTo(size.width,size.height);close()};drawPath(p,c.copy(alpha=.3f)); drawLine(g.copy(alpha=.5f),Offset(0f,size.height),Offset(size.width,size.height),2f) } }
-@Composable private fun Page(content:@Composable ColumnScope.()->Unit) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp),content=content) }
-@Composable internal fun Panel(title:String,subtitle:String?=null,content:@Composable ColumnScope.()->Unit) { Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) { Text(title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);subtitle?.let {Text(it,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary)};content() } } }
+@Composable private fun Page(content:@Composable ColumnScope.()->Unit) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=14.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp),content=content) }
+@Composable internal fun Panel(title:String,subtitle:String?=null,content:@Composable ColumnScope.()->Unit) { Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) { Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) { Text(title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);subtitle?.let {Text(it,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary)};content() } } }
 @Composable internal fun ActionButton(c:Command,ask:(Command)->Unit) { OutlinedButton(onClick={ask(c)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(12.dp)) { Text(EraRules.label(c,LocalWorldSetting.current),Modifier.weight(1f));Text("${LocalGameWorld.current?.let {Rules.cost(it,c)}?:Rules.cost(c)} 万两",style=MaterialTheme.typography.labelMedium) } }
 @Composable private fun Story(w:World,ui:UiState,vm:GameViewModel,ask:(Command)->Unit,custom:(Preview)->Unit,onOpenMap:()->Unit) {
  var text by rememberSaveable {mutableStateOf("")};var group by rememberSaveable {mutableStateOf("纪事")}
