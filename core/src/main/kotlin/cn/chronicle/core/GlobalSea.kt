@@ -38,6 +38,7 @@ object GlobalSeaEngine {
   val n=c.countries.getValue(c.home)
   require(c.seaConflict==null&&c.year<9999&&n.fleet>0&&n.treasury>=30){"需要可用舰队、30资金及空闲战事"}
   require(!GlobalPeaceEngine.active(c,pair.first,pair.second)){"停战协议尚未到期"}
+  require(!GlobalAllianceEngine.active(c,pair.first,pair.second)){"双方存在盟约"}
   require((c.diplomacy[pair.second]?:50)<80){"友好关系不允许海上争端"}
   require(c.wars.none{it.attacker in listOf(pair.first,pair.second)||it.defender in listOf(pair.first,pair.second)}){"相关国家已有陆地战事"}
   return note(c.copy(seaConflict=GlobalSeaConflict(route,pair.first,pair.second,c.year),countries=c.countries+(c.home to n.copy(treasury=n.treasury-30)),diplomacy=c.diplomacy+(pair.second to 0)),"【海战】模拟舰队争端已动员，下一年结算。")

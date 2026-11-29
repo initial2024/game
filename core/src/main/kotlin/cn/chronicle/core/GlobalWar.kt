@@ -55,6 +55,7 @@ object GlobalWarEngine{
   if(attacker !in c.countries||attacker==defender||attacker in c.fallenStates)return "须由存续国家选择外国领地"
   if(c.year>=9999||c.wars.size>=maxWars)return "达到战争或年份上限"
   if(GlobalPeaceEngine.active(c,attacker,defender))return "停战协议尚未到期"
+  if(GlobalAllianceEngine.active(c,attacker,defender))return "双方存在盟约"
   if(c.wars.any{it.target==target})return "目标已有战事"
   if(c.seaConflict?.let{it.attacker in listOf(attacker,defender)||it.defender in listOf(attacker,defender)}==true)return "相关国家已有海上争端"
   val related=c.wars.filter{it.attacker in listOf(attacker,defender)||it.defender in listOf(attacker,defender)}

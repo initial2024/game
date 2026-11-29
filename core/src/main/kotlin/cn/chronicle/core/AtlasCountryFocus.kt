@@ -4,6 +4,7 @@ data class AtlasFocusBounds(val left:Double,val top:Double,val right:Double,val 
  init{require(listOf(left,top,right,bottom).all{it.isFinite()}&&left in 0.0..360.0&&right in left..360.0&&top in 0.0..180.0&&bottom in top..180.0)}
 }
 object AtlasCountryFocus{
+ fun neighbors(owners:Map<String,String>,country:String,index:GlobalBorderIndex):List<String> = owners.asSequence().filter{it.value==country}.flatMap{index.neighbors(it.key).asSequence()}.mapNotNull{owners[it]}.filter{it!=country}.distinct().sorted().toList()
  fun bounds(atlas:GlobalAtlas,owners:Map<String,String>,country:String):AtlasFocusBounds?{
   val owned=atlas.regions.filter{owners[it.id]==country}
   if(owned.isEmpty())return null

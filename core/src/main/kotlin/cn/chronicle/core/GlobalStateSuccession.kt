@@ -32,6 +32,7 @@ object GlobalStateSuccession {
   return after.copy(fallenStates=fallen,stateHistory=(after.stateHistory+records).takeLast(historyLimit),
    countries=states,wars=after.wars-stopped.toSet(),warHistory=(after.warHistory+history).takeLast(128),
    units=units,marches=after.marches.filter{it.unitId in unitIds},tradePartners=after.tradePartners-fallen,
+   alliances=after.alliances.filterNot{it.first in fallen||it.second in fallen},restorationPledges=after.restorationPledges.filterNot{it.donor in fallen},
    seaConflict=after.seaConflict?.takeUnless{it.attacker in fallen||it.defender in fallen},
    seaAccess=after.seaAccess?.takeUnless{it.defender in fallen},
    notes=(after.notes+lost.map{"【天下】${states.getValue(it).name}失去全部领地；国家身份留档，财政与研究暂停。"}).takeLast(32))
@@ -66,7 +67,8 @@ object GlobalStateSuccession {
      (original to other.copy(treasury=other.treasury+grant,population=other.population+transfer,stability=maxOf(40,other.stability))),
    diplomacy=if(sponsor==c.home)c.diplomacy+(original to 60)else c.diplomacy,
    notes=(c.notes+"【天下】${home.name}释放原属区域，支持${other.name}复国；转移人口$transfer、资金$grant，原历史身份延续。").takeLast(32))
-  return GlobalTerritoryHistory.record(c,GlobalNpcEngine.recordRestoration(next,sponsor,original))
+  val restored=GlobalNpcEngine.recordRestoration(next,sponsor,original)
+  return GlobalTerritoryHistory.record(c,GlobalRestorationAid.fulfill(restored,original,sponsor))
  }
  internal fun advanceNpc(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
   if(!c.stateSuccession||!c.autonomousWorld||c.fallenStates.isEmpty()||c.year>=9999)return c
@@ -84,7 +86,7 @@ object GlobalStateSuccession {
    val n=x.countries.getValue(sponsor)
    if(n.stability<65||n.treasury<250L||restoreProblemFor(atlas,x,region.id,sponsor)!=null)continue
    val affinity=GlobalNpcEngine.relation(x,sponsor,original)
-   val chance=when{affinity>=60->25;affinity>=40->15;else->8}
+   val chance=(when{affinity>=60->25;affinity>=40->15;else->8}+10*GlobalRestorationAid.eligibleDonors(x,original,sponsor).size).coerceAtMost(65)
    val rng=Random(x.seed xor (x.year.toLong()*6700417L) xor region.id.hashCode().toLong())
    if(rng.nextInt(100)>=chance)continue
    x=restoreFor(atlas,x,region.id,sponsor);used.add(sponsor);restored++
