@@ -9,9 +9,11 @@ import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 
 internal data class SavedGlobalAtlas(val atlas:GlobalAtlas,val hash:String,val campaign:GlobalCampaign?,val powerFantasy:Boolean=false,val preset:BuiltinAtlasPreset?=null)
+internal data class StoredAtlasEntry(val hash:String,val preset:BuiltinAtlasPreset?,val hasCampaign:Boolean,val modified:Long)
 internal class GlobalAtlasStore(private val context:Context,slot:Int,private val powerFantasy:Boolean=false) {
  private val root=File(context.filesDir,"global-atlas-$slot")
- private val pointer=AtomicFile(File(root,"active"))
+ private val legacyPointer=AtomicFile(File(root,"active"))
+ private val pointer=if(powerFantasy)AtomicFile(File(root,"active-power"))else legacyPointer
  // AtomicFile protects replacement, not concurrent readers/writers across store instances.
  private companion object { val ioLock=Any() }
  private fun read(input:InputStream,limit:Int):ByteArray=input.use{val out=ByteArrayOutputStream();val buf=ByteArray(8192);while(true){val n=it.read(buf);if(n<0)break;require(out.size()+n<=limit){"文件过大"};out.write(buf,0,n)};out.toByteArray()}
@@ -24,14 +26,28 @@ internal class GlobalAtlasStore(private val context:Context,slot:Int,private val
   write(AtomicFile(path(hash,".map")),bytes);write(pointer,hash.toByteArray())
   return@synchronized SavedGlobalAtlas(atlas,hash,campaign,powerFantasy,BuiltinGlobalAtlas.identify(context,hash))
  }
+ private fun readPointer(file:AtomicFile):String?=try{read(file.openRead(),64).toString(Charsets.UTF_8)}catch(_:java.io.FileNotFoundException){null}
  fun open():SavedGlobalAtlas? = synchronized(ioLock) {
-  val h=try{read(pointer.openRead(),64).toString(Charsets.UTF_8)}catch(e:java.io.FileNotFoundException){
-   return@synchronized openBuiltin()
-  }
-  val bytes=read(AtomicFile(path(h,".map")).openRead(),16*1024*1024)
-  require(digest(bytes)==h){"本地地图完整性检查失败"}
+  // Existing installations used a shared pointer. Adopt it once, then keep each mode independent.
+  val h=readPointer(pointer)?: (if(powerFantasy)readPointer(legacyPointer) else null)?:return@synchronized openBuiltin()
+  openStored(h)
+ }
+ fun openStored(hash:String):SavedGlobalAtlas = synchronized(ioLock){
+  val bytes=read(AtomicFile(path(hash,".map")).openRead(),16*1024*1024)
+  require(digest(bytes)==hash){"本地地图完整性检查失败"}
   val atlas=GlobalAtlasImport.parse(bytes)
-  return@synchronized SavedGlobalAtlas(atlas,h,readCampaign(atlas,h),powerFantasy,BuiltinGlobalAtlas.identify(context,h))
+  val campaign=readCampaign(atlas,hash)
+  // Do not change the current map if the atlas or its campaign fails validation.
+  val saved=SavedGlobalAtlas(atlas,hash,campaign,powerFantasy,BuiltinGlobalAtlas.identify(context,hash))
+  if(readPointer(pointer)!=hash)write(pointer,hash.toByteArray())
+  saved
+ }
+ fun listStored():List<StoredAtlasEntry> = synchronized(ioLock){
+  val pattern=Regex("([0-9a-f]{64})\\.map(?:\\.bak)?")
+  root.listFiles().orEmpty().mapNotNull{f->pattern.matchEntire(f.name)?.groupValues?.get(1)}.distinct().map{hash->
+   val map=path(hash,".map");val campaign=path(hash,campaignSuffix)
+   StoredAtlasEntry(hash,BuiltinGlobalAtlas.identify(context,hash),campaign.isFile||File(campaign.path+".bak").isFile,maxOf(map.lastModified(),File(map.path+".bak").lastModified(),campaign.lastModified()))
+  }.sortedWith(compareByDescending<StoredAtlasEntry>{it.modified}.thenBy{it.hash})
  }
  fun openBuiltin(preset:BuiltinAtlasPreset=BuiltinAtlasPreset.MODERN):SavedGlobalAtlas=import(BuiltinGlobalAtlas.bytes(context,preset).inputStream())
  private val campaignSuffix get()=if(powerFantasy)".power.campaign.json" else ".campaign.json"

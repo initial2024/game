@@ -142,6 +142,31 @@ class GlobalCampaignDeviceTest {
   }finally{root.deleteRecursively()}
  }
 
+ @Test fun mapSelectionAndCampaignsStayIndependentAcrossModes(){
+  val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+  val slot=99095;val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
+  try{
+   val normal=GlobalAtlasStore(ctx,slot);val power=GlobalAtlasStore(ctx,slot,true)
+   val custom=normal.import(map().inputStream())
+   val c=GlobalCampaignEngine.create(custom.atlas,custom.hash,"A","古代",1000,42)
+   normal.save(custom.atlas,custom.hash,c)
+   assertEquals(custom.hash,power.open()!!.hash) // adopt legacy pointer once
+   val historical=power.openBuiltin(BuiltinAtlasPreset.MEDIEVAL)
+   assertEquals(custom.hash,normal.open()!!.hash)
+   assertEquals(historical.hash,power.open()!!.hash)
+   assertTrue(normal.listStored().first{it.hash==custom.hash}.hasCampaign)
+   assertFalse(power.listStored().first{it.hash==custom.hash}.hasCampaign)
+   normal.openBuiltin(BuiltinAtlasPreset.ANCIENT)
+   assertEquals(historical.hash,power.open()!!.hash)
+   assertEquals(c,normal.openStored(custom.hash).campaign)
+   assertNull(power.openStored(custom.hash).campaign)
+   assertEquals(c,normal.open()!!.campaign)
+   val damaged=File(root,historical.hash+".map");damaged.writeBytes(byteArrayOf(1,2,3))
+   assertTrue(runCatching{normal.openStored(historical.hash)}.isFailure)
+   assertEquals(custom.hash,normal.open()!!.hash)
+  }finally{root.deleteRecursively()}
+ }
+
  @Test fun historicalPacksUseDistinctGeographyAndYears(){
   val ctx=InstrumentationRegistry.getInstrumentation().targetContext
   val slot=99094;val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()

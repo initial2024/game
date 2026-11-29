@@ -26,6 +26,12 @@ import kotlinx.coroutines.*
  var busy by remember{mutableStateOf(false)}
  var error by remember{mutableStateOf("")}
  var resume by rememberSaveable{mutableStateOf(false)}
+ var entries by remember{mutableStateOf<List<StoredAtlasEntry>>(emptyList())}
+ var listError by remember{mutableStateOf("")}
+ var showStored by rememberSaveable{mutableStateOf(false)}
+ LaunchedEffect(store,active?.hash,busy){
+  if(active==null&&!busy){entries=emptyList();listError="";try{entries=withContext(Dispatchers.IO){store.listStored()}}catch(e:CancellationException){throw e}catch(e:Exception){listError=e.message?:"读取地图列表失败"}}
+ }
  fun open(block:suspend ()->SavedGlobalAtlas?){
   if(busy)return;busy=true;error=""
   scope.launch{try{val next=withContext(Dispatchers.IO){block()}?:error("没有可读取的地图");active=next;resume=true}
@@ -51,7 +57,7 @@ import kotlinx.coroutines.*
   Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
    Text("全球纪年 · 统一开局",style=MaterialTheme.typography.headlineSmall)
    Text("先选择世界底图，再选国家与人物。全球存档独立于地区剧本。")
-   ChronicleRuleSwitch("爽文模式（独立存档）",power,!busy){power=it}
+   ChronicleRuleSwitch("爽文模式（独立存档）",power,!busy){entries=emptyList();power=it}
    Button(onClick={open{store.open()}},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-root-resume")){Text("继续全球纪年 / 默认地图")}
    for(preset in BuiltinAtlasPreset.entries){
     OutlinedButton(onClick={open{store.openBuiltin(preset)}},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-root-${preset.key}")){Text(preset.label)}
@@ -59,6 +65,14 @@ import kotlinx.coroutines.*
    Text("历史剧本使用对应年份的近似历史疆域；没有完整古代省界和城市统计，未确认区域保留空白。")
    OutlinedButton(onClick={picker.launch(arrayOf("*/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-root-import")){Text("导入自定义地图")}
    Text("支持 A+ .map / 兼容 ZIP。导入不会覆盖其他地图的纪年。")
+   val custom=entries.filter{it.preset==null}
+   if(custom.isNotEmpty()){
+    TextButton(onClick={showStored=!showStored},enabled=!busy,modifier=Modifier.testTag("global-stored-maps")){Text(if(showStored)"收起已导入地图"else"已导入地图（${custom.size}）")}
+    if(showStored)custom.forEach{entry->
+     OutlinedButton(onClick={open{store.openStored(entry.hash)}},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-stored-${entry.hash}")){Text("自定义地图 ${entry.hash.take(12)} · "+if(entry.hasCampaign)"继续纪年"else"新开局")}
+    }
+   }
+   if(listError.isNotBlank())Text(listError,color=MaterialTheme.colorScheme.error)
    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
    ModelPanel(vm)
