@@ -41,14 +41,20 @@ class GlobalCampaignDeviceTest {
    val fantasy=GlobalCampaignEngine.powerUp(GlobalCampaignEngine.create(atlas,hash,"A","古代",1000,42,true),"TREASURY")
    power.save(atlas,hash,fantasy)
    assertEquals(c,normal.open()!!.campaign)
+   assertArrayEquals(map().copyOfRange(0,4),normal.exportSource(hash).copyOfRange(0,4))
+   assertEquals(atlas,GlobalAtlasImport.parse(normal.exportSource(hash)))
    assertEquals(fantasy,power.open()!!.campaign)
    assertTrue(runCatching{normal.save(atlas,hash,fantasy)}.isFailure)
-   compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){GlobalAtlasPreview(atlas,hash,c,false,{next->withContext(Dispatchers.IO){normal.save(atlas,hash,next)}},{error("No model installed")},{_,_->error("No model installed")},{})}}
+   compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){GlobalAtlasPreview(atlas,hash,c,false,{next->withContext(Dispatchers.IO){normal.save(atlas,hash,next)}},{error("No model installed")},{_,_->error("No model installed")},onClose={})}}
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
    compose.onNodeWithTag("global-atlas-zoom-in").assertIsDisplayed().performClick()
    compose.onNodeWithTag("global-atlas-zoom-out").performClick()
    val pictures=File(ctx.getExternalFilesDir(null)?:error("Screenshot directory unavailable"),"ui-verification").apply{mkdirs()}
    File(pictures,"global-atlas-redesign.png").outputStream().use{check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it))}
+   compose.onNodeWithTag("global-atlas-export").performScrollTo().performClick()
+   compose.onNodeWithText("地图导出").assertIsDisplayed()
+   compose.onNodeWithTag("global-export-territory").assertIsEnabled()
+   compose.onNodeWithText("关闭").performClick()
    compose.onNodeWithTag("global-atlas-menu").assertIsDisplayed().performClick()
    compose.onNodeWithText("治国与人物").assertIsDisplayed()
    compose.onNodeWithText("关闭").performClick()
@@ -81,6 +87,7 @@ class GlobalCampaignDeviceTest {
    assertEquals(243,built.atlas.cities.size)
    assertTrue(built.atlas.countryLevel)
    assertEquals(built.hash,store.openBuiltin().hash)
+   assertArrayEquals(BuiltinGlobalAtlas.bytes(ctx),store.exportSource(built.hash))
    assertNull(built.campaign)
    val id=built.atlas.regions.first().sourceOwner
    val c=GlobalScenarioRules().apply(built.atlas,GlobalCampaignEngine.create(built.atlas,built.hash,id,"古代",1000,42))
@@ -103,7 +110,7 @@ class GlobalCampaignDeviceTest {
    val id=built.atlas.regions.first().sourceOwner
    val committed=java.util.concurrent.atomic.AtomicReference<GlobalCampaign?>(null)
    compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){
-    GlobalAtlasPreview(built.atlas,built.hash,null,false,{next->withContext(Dispatchers.IO){store.save(built.atlas,built.hash,next)};committed.set(next)},{error("No model installed")},{_,_->error("No model installed")},{})
+    GlobalAtlasPreview(built.atlas,built.hash,null,false,{next->withContext(Dispatchers.IO){store.save(built.atlas,built.hash,next)};committed.set(next)},{error("No model installed")},{_,_->error("No model installed")},onClose={})
    }}
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
    compose.onNodeWithTag("global-atlas-search").performClick()
