@@ -61,7 +61,7 @@ class ModelDownloadService:Service(){
  override fun onCreate(){super.onCreate();if(Build.VERSION.SDK_INT>=26)getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel,"模型文件传输",NotificationManager.IMPORTANCE_LOW))}
  private fun notification(text:String,progress:Float,working:Boolean):android.app.Notification {
   val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-  val pause=PendingIntent.getService(this,2,Intent(this,ModelDownloadService::class.java).setAction("PAUSE").putExtra("serial",session),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+  val pause=PendingIntent.getService(this,2,Intent(this,ModelDownloadService::class.java).setAction("PAUSE").setData(android.net.Uri.parse("chronicle://model-transfer/$session")).putExtra("serial",session),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   return NotificationCompat.Builder(this,channel).setSmallIcon(cn.chronicle.game.R.drawable.ic_shanhe).setContentTitle("山河纪年 · 模型下载").setContentText(text).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(working).setProgress(100,(progress*100).toInt(),working&&progress<=0).apply {if(working)addAction(0,"暂停",pause)}.build()
  }
  private fun update(message:String,working:Boolean=true,progress:Float=ModelTransfer.state.value.progress,completed:Boolean=false){
@@ -76,7 +76,8 @@ class ModelDownloadService:Service(){
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
   if(intent?.action=="PAUSE"){
    if(session!=0L&&intent.getLongExtra("serial",0L)==session)ModelTransfer.pause()
-   if(task==null)stopSelf()
+   // A stale notification must not stop a pending foreground start.
+   if(task==null&&!ModelTransfer.state.value.working)stopSelf()
    return START_NOT_STICKY
   }
   if(task!=null)return START_NOT_STICKY

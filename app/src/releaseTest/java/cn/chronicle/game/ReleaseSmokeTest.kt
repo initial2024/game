@@ -28,15 +28,19 @@ class ReleaseSmokeTest {
  private val ctx get()=ins.targetContext
  private val device get()=UiDevice.getInstance(ins)
  internal fun until(timeout:Long=20000,test:()->Boolean){val end=android.os.SystemClock.uptimeMillis()+timeout;while(android.os.SystemClock.uptimeMillis()<end){if(runCatching(test).getOrDefault(false))return;android.os.SystemClock.sleep(150)};error("Release condition timed out")}
+ private fun recoverLauncherAnr(stage:String):Boolean{
+  val popup=device.findObject(By.res("android","alertTitle").text("Quickstep isn't responding"))?:return false
+  check(popup.applicationPackage=="android"){"Unexpected ANR dialog owner"}
+  val waitAction=device.findObject(By.res("android","aerr_wait"))?:error("Quickstep ANR lacks its Wait control")
+  println("RELEASE_QUICKSTEP_RECOVERY stage=$stage")
+  waitAction.click()
+  device.waitForIdle(700)
+  return true
+ }
  internal fun click(selector:BySelector,scroll:Boolean=true){
   repeat(if(scroll)14 else 1){attempt->
    // Recover only a verified emulator launcher ANR. All actual app controls remain mandatory.
-   if(device.findObject(By.textContains("Quickstep isn't responding"))!=null){
-    val waitAction=device.findObject(By.text("Wait"))?:error("Quickstep ANR lacks its Wait control")
-    println("RELEASE_MIDRUN_QUICKSTEP_RECOVERY attempt=${attempt+1} selector=$selector")
-    waitAction.click()
-    device.waitForIdle(700)
-   }
+   recoverLauncherAnr("click-$selector-${attempt+1}")
    val node=device.wait(Until.findObject(selector),1000)
    if(node!=null){
     // Compose may replace a UiObject2 between lookup and bounds/click.
@@ -61,10 +65,11 @@ class ReleaseSmokeTest {
   */
  internal fun enterEditText(tag:String,value:String,readyButton:String) {
   val selector=By.res(tag).clazz("android.widget.EditText")
-  val timeout=android.os.SystemClock.uptimeMillis()+20000
+  val timeout=android.os.SystemClock.uptimeMillis()+35000
   var attempt=0
   while(android.os.SystemClock.uptimeMillis()<timeout){
    attempt++
+   if(recoverLauncherAnr("edit-$tag-$attempt"))continue
    val node=device.wait(Until.findObject(selector),1000)?:continue
    try{
     if(!node.isEnabled)continue
@@ -73,11 +78,13 @@ class ReleaseSmokeTest {
     focused.text=value
     val deadline=android.os.SystemClock.uptimeMillis()+1800
     while(android.os.SystemClock.uptimeMillis()<deadline){
+     if(recoverLauncherAnr("verify-$tag-$attempt"))break
      val observed=device.findObject(selector)?.text
      if(observed==value){
       var imeVisible=false
       ins.runOnMainSync {imeVisible=android.view.inspector.WindowInspector.getGlobalWindowViews().any{it.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())==true}}
       if(imeVisible)device.pressBack()
+      if(recoverLauncherAnr("dismiss-ime-$tag-$attempt"))break
       val button=device.wait(Until.findObject(By.text(readyButton)),3000)
       check(button!=null&&button.isEnabled){"Input committed but required action disabled: $readyButton"}
       check(device.findObject(selector)?.text==value){"Input changed after IME dismissal: $tag"}
@@ -92,6 +99,7 @@ class ReleaseSmokeTest {
    }
   }
   device.dumpWindowHierarchy(File(ctx.getExternalFilesDir(null),"release-failure.xml"))
+  println("RELEASE_EDIT_FAILURE tag=$tag attempts=$attempt package=${device.currentPackageName}")
   error("Required release EditText never committed the specified value: $tag")
  }
  /**

@@ -34,7 +34,17 @@ fi
 if [[ "$classes" == *GlobalCampaignDeviceTest* ]]; then
   adb pull /sdcard/Android/data/cn.chronicle.shanhe/files/ui-verification "$report_dir/ui-verification" || true
 fi
-if [[ "$classes" == *ReleaseSmokeTest* ]]; then adb pull /sdcard/Android/data/cn.chronicle.shanhe/files/release-failure.xml "$report_dir/release-failure.xml" || true; fi
+if [[ "$classes" == *ReleaseSmokeTest* ]]; then
+  adb pull /sdcard/Android/data/cn.chronicle.shanhe/files/release-failure.xml "$report_dir/release-failure.xml" || true
+  if [[ -s "$report_dir/release-failure.xml" ]]; then
+    python3 - "$report_dir/release-failure.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if node.get("resource-id") == "android:id/alertTitle":
+        print("RELEASE_VISIBLE_SYSTEM_DIALOG=" + node.get("text", "")[:200])
+PY
+  fi
+fi
 adb logcat -d -b crash > "$report_dir/crash.log" || true
 adb logcat -d -s AndroidRuntime:E libc:F DEBUG:F > "$report_dir/runtime-errors.log" || true
 adb logcat -d -s System.out:I ChronicleMap:V ChronicleOrder:V ChronicleUiDiagnostic:V ChronicleInference:I ChronicleModelLoader:E chromium:E > "$report_dir/model-output.log" || true
