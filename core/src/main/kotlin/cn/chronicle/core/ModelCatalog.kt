@@ -20,7 +20,8 @@ object ModelCatalog {
  )
  // Candidate is not offered by the stable engine.
  val qwen3Candidate=ModelSpec("ggml-org/Qwen3-1.7B-GGUF","daeb8e2d528a760970442092f6bf1e55c3b659eb","Qwen3-1.7B-Q4_K_M.gguf",1282439264L,"d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5","apache-2.0","Qwen3 1.7B · Q4_K_M · 实验")
- fun available(experimental:Boolean)=if(experimental)builtIn+qwen3Candidate else builtIn
+ val moeCandidate=ModelSpec("mradermacher/Huihui-MoE-1B-A0.6B-GGUF","abc289f8edf53dd9f42ddffa2e6ddff425f8b6ab","Huihui-MoE-1B-A0.6B.Q4_K_M.gguf",717028512L,"07cab5a4beb9a62c5c3c917c633a70748c6bb703075bcff06b92c673f7643bfd","apache-2.0","Huihui MoE 1B/A0.6B · Q4_K_M · 实验")
+ fun available(experimental:Boolean)=if(experimental)builtIn+listOf(qwen3Candidate,moeCandidate) else builtIn
  data class Advice(val model:ModelSpec?,val context:Int,val threads:Int,val text:String)
  fun recommend(available:Long,total:Long,cores:Int,arm64:Boolean,experimental:Boolean=false):Advice {
   val mib=1024L*1024

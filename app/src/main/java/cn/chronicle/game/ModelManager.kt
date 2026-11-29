@@ -342,6 +342,7 @@ class ModelManager(private val app:Context) {
       Text("推荐来自内存预算估算，不代表手机性能实测。GGUF 的架构与聊天模板须经实际加载验证。搜索不限制模型家族。",style=MaterialTheme.typography.bodySmall)
       Text(if(BuildConfig.EXPERIMENTAL_ENGINE)"实验引擎：Qwen3／Qwen3MoE／OLMoE 架构候选。MoE 内存按全部权重估算，非激活参数。"else"稳定引擎：Qwen3 1.7B 与新 MoE 尚待实验版本验收。",style=MaterialTheme.typography.bodySmall)
       ModelCatalog.available(BuildConfig.EXPERIMENTAL_ENGINE).forEach {spec->OutlinedButton(onClick={propose(spec)},enabled=!state.working,modifier=Modifier.fillMaxWidth()){Text("${spec.label} · ${spec.bytes/1048576} MiB")}}
+      if(!BuildConfig.EXPERIMENTAL_ENGINE)Text("Huihui MoE：实验引擎推理已通过；当前稳定引擎不能加载，请使用包含兼容补丁的实验 APK。",style=MaterialTheme.typography.bodySmall)
       var research by rememberSaveable{mutableStateOf(false)}
       HorizontalDivider()
       TextButton(onClick={research=!research}){Text(if(research)"收起 MobileMoE 研究候选"else"查看 MobileMoE 研究候选（3）")}
@@ -395,14 +396,31 @@ class ModelManager(private val app:Context) {
    Row{TextButton(onClick={manager.load()},enabled=state.exists&&!state.working&&!state.loaded){Text("加载已安装")};TextButton(onClick={vm.cancelAi();manager.unloadAsync()},enabled=state.loaded){Text("卸载内存")};TextButton(onClick={manager.delete()},enabled=!state.working){Text("移除文件")}}
   }}
  }
- install?.let {spec->AlertDialog(onDismissRequest={install=null},title={Text("安装模型")},text={Column(Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-  Text("${spec.label}\n${spec.bytes/1048576} MiB · 许可 ${spec.license}\n安装后校验 SHA-256，实际兼容性以加载为准。仅替换模型文件，不更改存档。")
-  Text("下载源：切换镜像仍使用清单中的固定SHA-256，校验失败不安装。ModelScope仅映射官方Qwen；其他仓库可用HF Mirror或原站。",style=MaterialTheme.typography.bodySmall)
-  ModelTransfer.sources.forEach {(id,label)->FilterChip(selected=source==id,onClick={source=id},enabled=ModelSourcePolicy.supports(spec,id),label={Text(label)})}
-  TextButton(onClick={ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/${spec.repo}")))}){Text("查看仓库与许可")}
-  Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Checkbox(accepted,{accepted=it});TextButton(onClick={accepted=!accepted}){Text("我已核对许可并同意下载")}}
-  if(state.loaded)Text("确认后先卸载运行中的模型，下载失败仍保留原模型文件。",style=MaterialTheme.typography.bodySmall)
-  Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Checkbox(autoLoad,{autoLoad=it});Text("安装后自动加载")}
-  if(!accepted)Text("请先勾选许可确认，再点击下方下载。",style=MaterialTheme.typography.labelSmall)
- }},confirmButton={TextButton(onClick={manager.downloadSource=ModelSourcePolicy.select(spec,source);vm.cancelAi();manager.replaceDownload(spec,autoLoad);install=null},enabled=accepted&&!state.working&&ModelSourcePolicy.supports(spec,source)){Text("下载并安装")}},dismissButton={TextButton(onClick={install=null}){Text("取消")}})}
+ install?.let {spec->
+  androidx.compose.ui.window.Dialog(onDismissRequest={install=null},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
+   Surface(Modifier.fillMaxSize().imePadding()){
+    Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("安装模型",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge);TextButton(onClick={install=null}){Text("取消")}}
+     Text(spec.label,style=MaterialTheme.typography.titleMedium)
+     Text("${spec.bytes/1048576} MiB · ${spec.license}")
+     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){
+      Text("选择下载源")
+      ModelTransfer.sources.forEach{(id,label)->Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+       val available=ModelSourcePolicy.supports(spec,id)
+       RadioButton(source==id,{source=id},enabled=available)
+       TextButton(onClick={source=id},enabled=available){Text(label)}
+      }}
+      Text("固定 SHA-256 校验；失败不安装，不更改游戏存档。")
+      if(state.loaded)Text("确认后卸载旧模型，校验成功前保留旧文件。")
+      TextButton(onClick={runCatching{ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/${spec.repo}")))}}){Text("查看仓库与许可")}
+     }
+     HorizontalDivider()
+     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Checkbox(accepted,{accepted=it},modifier=Modifier.testTag("model-install-consent"));TextButton(onClick={accepted=!accepted},modifier=Modifier.weight(1f)){Text("我已核对许可并同意下载")}}
+     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Checkbox(autoLoad,{autoLoad=it});Text("安装后自动加载")}
+     Text(if(!accepted)"请勾选许可确认"else if(state.working)"另一项模型操作正在进行"else"已就绪，可以下载",style=MaterialTheme.typography.labelSmall)
+     Button(onClick={manager.downloadSource=ModelSourcePolicy.select(spec,source);vm.cancelAi();manager.replaceDownload(spec,autoLoad);install=null},enabled=accepted&&!state.working&&ModelSourcePolicy.supports(spec,source),modifier=Modifier.fillMaxWidth().testTag("model-install-confirm")){Text("下载并安装")}
+    }
+   }
+  }
+ }
 }
