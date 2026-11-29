@@ -25,6 +25,40 @@ object GlobalNpcEngine {
  internal fun recordRestoration(c:GlobalCampaign,sponsor:String,original:String)=write(c,sponsor,original,60)
  fun recordConflict(c:GlobalCampaign,a:String,b:String)=if(c.autonomousWorld)write(c,a,b,0)else c
  private fun busy(c:GlobalCampaign,a:String,b:String)=c.wars.any{pair(it.attacker,it.defender)==pair(a,b)}||c.seaConflict?.let{pair(it.attacker,it.defender)==pair(a,b)}==true
+ private fun recruit(c:GlobalCampaign,frontier:Map<String,Set<String>>,owned:Map<String,List<String>>):GlobalCampaign{
+  val states=c.countries.toMutableMap();val units=c.units.toMutableList();var nextId=c.nextUnitId
+  var recruited=0
+  val ids=states.keys.sorted()
+  val offset=if(ids.isEmpty())0 else Math.floorMod(c.year.toLong()*12+c.month,ids.size.toLong()).toInt()
+  for(id in ids.drop(offset)+ids.take(offset)){
+   if(id==c.home||id in c.fallenStates||recruited>=4||units.size>=256||units.count{it.owner!=c.home}>=236||nextId==Int.MAX_VALUE)continue
+   val state=states.getValue(id);val regions=owned[id].orEmpty();val count=units.count{it.owner==id}
+   if(state.stability<55||state.treasury<GlobalUnitEngine.cost+60||count>=minOf(4,regions.size))continue
+   val safe=regions.filterNot{GlobalConstruction.blocked(c,it)}
+   val preferred=safe.filter{it in frontier[id].orEmpty()}.ifEmpty{safe}
+   val station=preferred.sorted().minByOrNull{region->units.count{it.owner==id&&it.region==region}}?:continue
+   val suffix=if(c.era in listOf("现代","近代"))"旅"else"营"
+   units.add(GlobalUnit(nextId,id,GlobalAppointments.name(c.seed xor nextId.toLong())+suffix,station,50))
+   nextId++;states[id]=state.copy(treasury=state.treasury-GlobalUnitEngine.cost);recruited++
+  }
+  return c.copy(countries=states,units=units,nextUnitId=nextId)
+ }
+ fun advanceMilitary(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
+  if(!c.autonomousWorld)return c
+  val owners=GlobalCampaignEngine.owners(atlas,c);val owned=owners.entries.groupBy({it.value},{it.key})
+  var x=recruit(c,emptyMap(),owned)
+  var supplied=0
+  for(unit in c.units.sortedWith(compareBy<GlobalUnit>{it.readiness}.thenBy{it.id})){
+   if(supplied>=4)break
+   if(unit.owner==c.home||unit.owner in c.fallenStates||unit.readiness>=70)continue
+   val plan=GlobalUnitEngine.supplyPlan(atlas,x,unit.id,20,unit.owner)
+   if(plan.problem==null&&x.countries.getValue(unit.owner).treasury>=plan.cost+60){
+    x=GlobalUnitEngine.supplyFor(atlas,x,unit.id,20,unit.owner);supplied++
+   }
+  }
+  val newCount=x.units.size-c.units.size
+  return if(newCount>0)x.copy(notes=(x.notes+"【世界】外国新建编制${newCount}支。").takeLast(32))else x
+ }
  fun advance(atlas:GlobalAtlas,c:GlobalCampaign,blockedTradePairs:Set<Pair<String,String>> = emptySet()):GlobalCampaign{
   if(!c.autonomousWorld)return c
   val owners=GlobalCampaignEngine.owners(atlas,c);val index=GlobalBorderIndex(atlas)
@@ -37,22 +71,11 @@ object GlobalNpcEngine {
    frontier.getOrPut(owner){linkedSetOf()}.add(region)
    if(owner!=c.home&&other!=c.home)pairs.add(pair(owner,other))
   }
-  var x=c
-  val states=c.countries.toMutableMap()
-  val units=c.units.toMutableList();var nextId=c.nextUnitId
-  var recruitment=0;var trades=0;var diplomacy=0;var total=0L
-  // Bounded, deterministic expansion. Rotate the candidate order each year for fairness.
-  val ids=states.keys.sorted()
-  val offset=if(ids.isEmpty())0 else Math.floorMod(c.year,ids.size)
-  for(id in ids.drop(offset)+ids.take(offset)){
-   if(id==c.home||recruitment>=4||units.size>=256||nextId==Int.MAX_VALUE)continue
-   val n=states.getValue(id);val regions=owned[id].orEmpty()
-   val count=units.count{it.owner==id}
-   if(n.stability<65||n.treasury<250||count>=minOf(4,regions.size)||frontier[id].isNullOrEmpty())continue
-   val station=frontier.getValue(id).sorted().minByOrNull{region->units.count{it.owner==id&&it.region==region}}?:continue
-   units.add(GlobalUnit(nextId,id,"边疆编制$nextId",station,50))
-   nextId++;states[id]=n.copy(treasury=n.treasury-GlobalUnitEngine.cost);recruitment++
-  }
+  var x=recruit(c,frontier,owned)
+  val states=x.countries.toMutableMap()
+  val units=x.units.toMutableList();val nextId=x.nextUnitId
+  val recruitment=units.size-c.units.size
+  var trades=0;var diplomacy=0;var total=0L
   val sortedPairs=pairs.sortedWith(compareBy<Pair<String,String>>{it.first}.thenBy{it.second})
   val start=if(sortedPairs.isEmpty())0 else Math.floorMod(c.year,sortedPairs.size)
   for(key in (sortedPairs.drop(start)+sortedPairs.take(start)).take(24)){

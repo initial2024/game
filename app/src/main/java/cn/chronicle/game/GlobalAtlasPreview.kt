@@ -128,7 +128,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    }
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
     OutlinedButton(onClick={movingUnit=null;select(AtlasSelection("country",c.home))},enabled=!saving,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("本国政务",maxLines=1)}
-    OutlinedButton(onClick={playing=false;showWar=true},enabled=!saving,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("战事 · ${c.wars.size}",maxLines=1)}
+    OutlinedButton(onClick={playing=false;showWar=true},enabled=!saving,modifier=Modifier.weight(1f).testTag("global-war-open"),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("战争 · ${c.wars.size+if(c.seaConflict!=null)1 else 0}",maxLines=1)}
     Button(onClick={playing=false;showControls=true},enabled=!saving,modifier=Modifier.weight(1f).testTag("global-atlas-menu"),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("纪年菜单",maxLines=1)}
    }
    val guideStep=remember(atlas,c){GlobalBeginnerGuide.next(atlas,c)}
@@ -306,7 +306,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   AlertDialog(onDismissRequest={if(!saving)showUnits=false},title={Text("军政 · 虚构编制")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    val ownUnits=game.units.filter{it.owner==game.home}
    ChronicleStatGrid(listOf("本国编制" to "${ownUnits.size}/20","行军中" to game.marches.count{m->ownUnits.any{it.id==m.unitId}}.toString()))
-   Text("战备≥30可参战；参战编制锁定至战线结算。",style=MaterialTheme.typography.bodySmall)
+   Text("战备≥30可参战；驻地和平且未受命时可付费补充。外国编制：${game.units.count{it.owner!=game.home}}支 · "+if(game.autonomousWorld)"NPC自主军政开启"else"NPC自主军政关闭（在模拟规则中开启）",style=MaterialTheme.typography.bodySmall)
    ChronicleSection("新建编制",initiallyOpen=ownUnits.isEmpty()){
    OutlinedButton(onClick={pickingStation=true;showUnits=false;picked=null;movingUnit=null;selected=game.home;nearby=true;focusRevision++;failure=""},enabled=!saving&&GlobalLifeEngine.canGovern(game),modifier=Modifier.fillMaxWidth().testTag("global-pick-station")){Text("在地图上选择驻地")}
     OutlinedTextField(stationSearch,{stationSearch=it.take(80)},label={Text("查找本国驻地")},singleLine=true)
@@ -320,6 +320,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     ChronicleSection(unit.name,initiallyOpen=false){
     Text("驻地："+(regions[unit.region]?.sourceName?:unit.region),style=MaterialTheme.typography.bodySmall)
     ChronicleMeter("战备",unit.readiness)
+    val supply=GlobalUnitEngine.supplyPlan(atlas,game,unit.id)
+    val fullSupply=GlobalUnitEngine.supplyPlan(atlas,game,unit.id,100)
+    Row(Modifier.horizontalScroll(rememberScrollState())){OutlinedButton(onClick={change{GlobalUnitEngine.supply(atlas,game,unit.id)}},enabled=!saving&&supply.problem==null,modifier=Modifier.testTag("global-unit-supply-${unit.id}")){Text("补充${supply.gain} · ${supply.cost}")};TextButton(onClick={change{GlobalUnitEngine.supply(atlas,game,unit.id,100)}},enabled=!saving&&fullSupply.problem==null){Text("补满 · ${fullSupply.cost}")}}
+    supply.problem?.let{Text(it,style=MaterialTheme.typography.labelSmall)}
     TextButton(onClick={movingUnit=unit.id;showUnits=false;picked=null;failure=""},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[unit.region]==game.home&&!GlobalMarchEngine.locked(game,unit.id)){Text("地图选择调防／进攻")}
     TextButton(onClick={change{GlobalMarchEngine.order(atlas,game,unit.id,station)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[station]==game.home&&station!=unit.region&&regionOwner[unit.region]==game.home&&!GlobalMarchEngine.locked(game,unit.id)){Text("行军至所选驻地")}
     game.marches.firstOrNull{it.unitId==unit.id}?.let{march->Text("行军中 · 剩余${march.remaining.size}月");TextButton(onClick={change{GlobalMarchEngine.cancel(game,unit.id)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)){Text("撤销行军")}}
@@ -385,12 +389,21 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  if(showWar)campaign?.let{game->
   AlertDialog(onDismissRequest={if(!saving)showWar=false},title={Text("全球战事")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text("同一交战双方最多三条独立战线，额外战线须有独立编制；旧战事年末结算，新开跨月陆战在3个月后结算。未开启国家兴衰时保护最后领地；开启后可兼并外国最后领地，玩家最后领地仍受保护。",style=MaterialTheme.typography.bodySmall)
-   if(game.wars.isEmpty())Text("暂无进行中战事")
-   game.wars.forEach{w->Text("${countryName(w.attacker)} / ${countryName(w.defender)} · ${regions[w.target]?.sourceName?:w.target} · ${w.participantIds.size}支编制 · ${w.monthsRemaining?.let{"剩余${it}月 · "+when(it){3->"动员";2->"进行";else->"待结算"}}?:"距年末${12-game.month}月"}")}
+   Text("陆上战线 ${game.wars.size} · 海上争端 ${if(game.seaConflict==null)0 else 1} · 历史战报 ${game.warHistory.size}")
+   if(game.wars.isEmpty()&&game.seaConflict==null)Text("暂无进行中战事；推进时间后按模拟规则发生新事件。")
+   game.seaConflict?.let{w->Text("海上争端：${countryName(w.attacker)} / ${countryName(w.defender)}")}
+   game.wars.sortedByDescending{it.attacker==game.home||it.defender==game.home}.forEach{w->
+    HorizontalDivider()
+    Text("${countryName(w.attacker)} → ${countryName(w.defender)}",style=MaterialTheme.typography.titleSmall)
+    Text("目标：${regions[w.target]?.sourceName?:w.target} · ${w.monthsRemaining?.let{"剩余${it}月"}?:"距年末${12-game.month}月"} · 当前归属 ${countryName(regionOwner[w.target])}")
+    if(w.participantIds.isEmpty())Text("国家动员（未指定独立编制）")
+    game.units.filter{it.id in w.participantIds}.forEach{unit->Text("${unit.name} · 战备${unit.readiness} · 驻地 ${regions[unit.region]?.sourceName?:unit.region}")}
+    TextButton(onClick={showWar=false;movingUnit=null;pickingStation=false;select(AtlasSelection("region",w.target))}){Text("查看战区地图与详情")}
+   }
    val opponents=(game.wars.flatMap{listOf(it.attacker to it.defender,it.defender to it.attacker)}+game.seaConflict?.let{listOf(it.attacker to it.defender,it.defender to it.attacker)}.orEmpty()).filter{it.first==game.home}.map{it.second}.distinct()
    opponents.forEach{opponent->var confirmPeace by remember(opponent){mutableStateOf(false)};val reason=GlobalPeaceEngine.problem(game,opponent);if(!confirmPeace)OutlinedButton(onClick={confirmPeace=true},enabled=!saving&&reason==null){Text("与${countryName(opponent)}议和 · 40")}else{Text("支付40，双方所有未结算战线停止、动员费不退、现有领土不变。");TextButton(onClick={change{GlobalPeaceEngine.negotiate(game,opponent)};confirmPeace=false},enabled=!saving&&reason==null){Text("确认议和")};TextButton(onClick={confirmPeace=false}){Text("取消")}}}
    game.truces.takeLast(24).forEach{t->Text("停战：${countryName(t.first)} / ${countryName(t.second)} · 至${t.untilYear}年初"+(t.mediator?.let{" · 调停 "+countryName(it)}?:""))}
-   game.warHistory.asReversed().take(12).forEach{w->HorizontalDivider();Text("${w.year}年 · ${countryName(w.attacker)} / ${countryName(w.defender)}");Text(w.result,style=MaterialTheme.typography.bodySmall)}
+   game.warHistory.asReversed().take(24).forEach{w->HorizontalDivider();Text("${w.year}年 · ${countryName(w.attacker)} / ${countryName(w.defender)}");Text("${regions[w.target]?.sourceName?:w.target} · ${w.result}",style=MaterialTheme.typography.bodySmall);TextButton(onClick={showWar=false;movingUnit=null;pickingStation=false;select(AtlasSelection("region",w.target))}){Text(if(regionOwner[w.target]==game.home)"查看并治理本国领地"else"查看当前领地")}}
   }},confirmButton={TextButton(onClick={showWar=false}){Text("关闭")}})
  }
  confirmWar?.let{target->campaign?.let{game->
@@ -440,7 +453,19 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   AlertDialog(onDismissRequest={picked=null},title={Column{Text((c?.name?:r?.sourceName?:countryName(id)).ifBlank{s.id},maxLines=2,overflow=TextOverflow.Ellipsis);Text(if(id==home)"本国政务"else"地方与外交",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.secondary)}},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text(when{id==null->"归属待确认";home.isEmpty()->"未设玩家国家";id==home->"剧本本国";else->"剧本外国"})
    Text("当前归属："+countryName(id))
-   if(r!=null&&campaign!=null&&id==home){campaign?.units?.filter{it.region==r.id&&it.owner==home}?.forEach{u->Text("${u.name} · 战备${u.readiness}");TextButton(onClick={movingUnit=u.id;picked=null;failure=""},enabled=!saving&&campaign?.let{GlobalLifeEngine.canGovern(it)&&!GlobalMarchEngine.locked(it,u.id)}==true){Text("选择地图调防")}}}
+   campaign?.let{game->
+    val region=r?.id?:c?.regionId
+    if(region!=null){
+     val troops=game.units.filter{it.region==region&&it.owner==id}
+     Text("驻地编制：${troops.size}支")
+     troops.forEach{unit->Text("${unit.name} · 战备${unit.readiness}")
+      if(unit.owner==game.home){val supply=GlobalUnitEngine.supplyPlan(atlas,game,unit.id)
+       TextButton(onClick={change{GlobalUnitEngine.supply(atlas,game,unit.id)}},enabled=!saving&&supply.problem==null){Text("补充战备 · ${supply.cost}")}
+       TextButton(onClick={movingUnit=unit.id;picked=null;failure=""},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&!GlobalMarchEngine.locked(game,unit.id)){Text("选择地图调防")}
+      }
+     }
+    }else if(s.kind=="country"&&id!=null){val troops=game.units.filter{it.owner==id};Text("全国编制：${troops.size}支 · 行军${game.marches.count{march->troops.any{it.id==march.unitId}}}支");troops.take(20).forEach{unit->Text("${unit.name} · ${regions[unit.region]?.sourceName?:unit.region} · 战备${unit.readiness}",style=MaterialTheme.typography.bodySmall)}}
+   }
    if(r!=null&&regionOwner[r.id]!=r.sourceOwner)Text("原始地图归属："+(countries[r.sourceOwner]?.sourceName?:r.sourceOwner))
    if(c!=null){Text("坐标：${c.point.lon}, ${c.point.lat}");Text("区域："+(c.regionId?.let{regions[it]?.sourceName}?.ifBlank{c.regionId.orEmpty()}?:"待确认"))}
    if(id!=null){if(s.kind=="country")Text("${regionCounts[id]?:0} 区域 · ${cityCounts[id]?:0} 城市")else if(r!=null)Text("本区域城市：${atlas.cities.count{it.regionId==r.id}}")
@@ -466,6 +491,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
      }
      val economyRegion=r?.id?:c?.regionId
      if(economyRegion!=null){
+      val activeBattle=game.wars.any{it.target==economyRegion}
+      if(id==game.home&&economyRegion in game.annualContested&&!activeBattle){Text("战后接管 · 可安排建设、任官、驻军和财政；本年度仍按战损结算。",style=MaterialTheme.typography.titleSmall);TextButton(onClick={station=economyRegion;picked=null;showUnits=true},enabled=!saving&&GlobalLifeEngine.canGovern(game)){Text("安排本地驻军")}}
+      if(activeBattle)Text("正在交战 · 暂停建设、任官、拨款及补给",color=MaterialTheme.colorScheme.error)
       val resource=GlobalRegionalEconomy.profile(game.seed,economyRegion);val level=game.regionalDevelopment[economyRegion]?:0
       val contested=game.wars.any{it.target==economyRegion}||economyRegion in game.annualContested
       ChronicleStatGrid(listOf("架空资源" to resource.kind,"开发等级" to "$level/5"))
@@ -636,7 +664,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 @Composable private fun GlobalScenarioRuleFields(rules:GlobalScenarioRules,enabled:Boolean,canChangeSuccession:Boolean,onChange:(GlobalScenarioRules)->Unit){
  Row(Modifier.horizontalScroll(rememberScrollState())){
   TextButton(onClick={onChange(GlobalScenarioRules())},enabled=enabled){Text("完整模拟")}
-  TextButton(onClick={onChange(GlobalScenarioRules(false,!canChangeSuccession,false,false,false))},enabled=enabled){Text("简易模拟")}
+  TextButton(onClick={onChange(GlobalScenarioRules(true,!canChangeSuccession,false,false,false))},enabled=enabled){Text("简易模拟")}
  }
  ChronicleRuleSwitch("NPC自主发展",rules.autonomy,enabled){onChange(rules.copy(autonomy=it))}
  ChronicleRuleSwitch("国家兴衰、独立与归并",rules.succession,enabled&&canChangeSuccession){onChange(rules.copy(succession=it))}

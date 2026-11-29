@@ -52,12 +52,36 @@ object GlobalUnitEngine {
  fun create(atlas:GlobalAtlas,c:GlobalCampaign,region:String,name:String):GlobalCampaign{
   GlobalLifeEngine.requireGovern(c)
   val n=c.countries.getValue(c.home)
-  require(domestic(atlas,c,region)&&GlobalLifeEngine.nameValid(name)){"须选择本国区域与有效名称"}
+  require(domestic(atlas,c,region)&&!GlobalConstruction.blocked(c,region)&&GlobalLifeEngine.nameValid(name)){"须选择本国区域与有效名称"}
   require(c.units.size<256&&c.units.count{it.owner==c.home}<20&&c.nextUnitId<Int.MAX_VALUE){"编制达到上限"}
   val fee=if(GlobalCampaignEngine.perk(c,"FREE_BUILD"))0L else cost
   require(n.treasury>=fee){"国库不足"}
   val unit=GlobalUnit(c.nextUnitId,c.home,name,region)
   return note(c.copy(units=c.units+unit,nextUnitId=c.nextUnitId+1,countries=c.countries+(c.home to n.copy(treasury=n.treasury-fee))),"【军政】建立虚构编制$name，支出$fee。")
+ }
+ data class Supply(val gain:Int,val cost:Long,val problem:String?)
+ fun supplyPlan(atlas:GlobalAtlas,c:GlobalCampaign,id:Int,amount:Int=20,owner:String=c.home):Supply{
+  val unit=c.units.firstOrNull{it.id==id&&it.owner==owner}?:return Supply(0,0,"编制不存在或无权操作")
+  val gain=minOf(amount.coerceIn(0,100),100-unit.readiness);val fee=(gain+1L)/2L
+  val problem=when{
+   owner==c.home&&!GlobalLifeEngine.canGovern(c)->"当前人物无军政权限"
+   GlobalCampaignEngine.owners(atlas,c)[unit.region]!=owner->"驻地已易主"
+   GlobalMarchEngine.locked(c,id)->"参战或行军中不能补充"
+   GlobalConstruction.blocked(c,unit.region)->"驻地仍在交战"
+   gain==0->"战备已满或数量无效"
+   c.countries.getValue(owner).treasury<fee->"国库不足"
+   else->null
+  }
+  return Supply(gain,fee,problem)
+ }
+ fun supply(atlas:GlobalAtlas,c:GlobalCampaign,id:Int,amount:Int=20):GlobalCampaign{
+  GlobalLifeEngine.requireGovern(c)
+  return supplyFor(atlas,c,id,amount,c.home)
+ }
+ internal fun supplyFor(atlas:GlobalAtlas,c:GlobalCampaign,id:Int,amount:Int,owner:String):GlobalCampaign{
+  val plan=supplyPlan(atlas,c,id,amount,owner);require(plan.problem==null){plan.problem.orEmpty()}
+  val n=c.countries.getValue(owner);val unit=c.units.first{it.id==id}
+  return note(c.copy(units=c.units.map{if(it.id==id)it.copy(readiness=it.readiness+plan.gain)else it},countries=c.countries+(owner to n.copy(treasury=n.treasury-plan.cost))),"【军政】${unit.name}补充战备${plan.gain}，支出${plan.cost}。")
  }
  fun relocate(atlas:GlobalAtlas,c:GlobalCampaign,id:Int,region:String):GlobalCampaign{
   GlobalLifeEngine.requireGovern(c)

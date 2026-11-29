@@ -11,7 +11,7 @@ object GlobalConstruction {
  fun targets(atlas:GlobalAtlas)=atlas.regions.map{Target("region:"+it.id,it.sourceName.ifBlank{it.id},it.id)}+atlas.cities.mapNotNull{city->city.regionId?.let{Target("city:"+city.id,city.name,it)}}
  fun level(c:GlobalCampaign,key:String,building:String)=c.construction[key]?.get(building)?:0
  fun cost(c:GlobalCampaign,key:String,b:Building)=if(GlobalCampaignEngine.perk(c,"FREE_BUILD"))0L else b.price*(1+level(c,key,b.id))
- fun blocked(c:GlobalCampaign,region:String)=region in c.annualContested||c.wars.any{it.target==region}
+ fun blocked(c:GlobalCampaign,region:String)=c.wars.any{it.target==region}
  data class Plan(val targets:List<Target>,val cost:Long,val problem:String?)
  fun plan(atlas:GlobalAtlas,c:GlobalCampaign,keys:Set<String>,building:String,local:Boolean=false):Plan{
   val b=buildings.firstOrNull{it.id==building}?:return Plan(emptyList(),0,"建筑无效")
@@ -46,7 +46,7 @@ object GlobalConstruction {
   val byKey=targets(atlas).associateBy{it.key};val totals=mutableMapOf<String,Long>()
   for((key,levels) in c.construction){val t=byKey[key]?:continue;val owner=owners[t.region]?:continue
    if(owner in c.fallenStates)continue
-   val base=baseIncome(c,key);val full=base+GlobalAppointments.managementBonus(c,key,owner,base);val value=if(blocked(c,t.region))full/2 else full
+   val base=baseIncome(c,key);val full=base+GlobalAppointments.managementBonus(c,key,owner,base);val value=if(blocked(c,t.region)||t.region in c.annualContested)full/2 else full
    totals[owner]=(totals[owner]?:0L)+value
   }
   return totals

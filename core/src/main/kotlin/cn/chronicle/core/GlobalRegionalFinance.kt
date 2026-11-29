@@ -31,7 +31,7 @@ object GlobalRegionalFinance {
  fun transferProblem(atlas:GlobalAtlas,c:GlobalCampaign,region:String,amount:Long,toLocal:Boolean):String?=when{
   !GlobalLifeEngine.canGovern(c)->"当前人物没有国家统治权"
   GlobalCampaignEngine.owners(atlas,c)[region]!=c.home->"仅可调整本国地方财政"
-  region in c.annualContested||c.wars.any{it.target==region}->"战区暂不可拨款或上缴"
+  GlobalConstruction.blocked(c,region)->"交战区域暂不可拨款或上缴"
   amount !in 1..limit->"金额无效"
   toLocal&&c.countries.getValue(c.home).treasury<amount->"国家国库不足"
   toLocal&&balance(c,region)>limit-amount->"地方金库达到上限"

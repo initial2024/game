@@ -31,7 +31,7 @@ object GlobalRegionalEconomy {
  fun problem(atlas:GlobalAtlas,c:GlobalCampaign,region:String,local:Boolean=false):String?=when{
   !GlobalLifeEngine.canGovern(c)->"当前人物无权开发"
   GlobalCampaignEngine.owners(atlas,c)[region]!=c.home->"仅可开发本国区域"
-  c.wars.any{it.target==region}||region in c.annualContested->"战区暂不可开发"
+  GlobalConstruction.blocked(c,region)->"交战区域暂不可开发"
   (c.regionalDevelopment[region]?:0)>=5->"开发等级已满"
   region !in c.regionalDevelopment&&c.regionalDevelopment.size>=maxDeveloped->"开发区域数量已达上限"
   local&&GlobalRegionalFinance.balance(c,region)<cost(c,region)->"地方金库不足"
