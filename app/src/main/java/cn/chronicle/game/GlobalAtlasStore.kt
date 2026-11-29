@@ -8,7 +8,7 @@ import java.io.InputStream
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 
-internal data class SavedGlobalAtlas(val atlas:GlobalAtlas,val hash:String,val campaign:GlobalCampaign?,val powerFantasy:Boolean=false)
+internal data class SavedGlobalAtlas(val atlas:GlobalAtlas,val hash:String,val campaign:GlobalCampaign?,val powerFantasy:Boolean=false,val preset:BuiltinAtlasPreset?=null)
 internal class GlobalAtlasStore(private val context:Context,slot:Int,private val powerFantasy:Boolean=false) {
  private val root=File(context.filesDir,"global-atlas-$slot")
  private val pointer=AtomicFile(File(root,"active"))
@@ -22,7 +22,7 @@ internal class GlobalAtlasStore(private val context:Context,slot:Int,private val
   val bytes=read(input,16*1024*1024);val atlas=GlobalAtlasImport.parse(bytes);val hash=digest(bytes)
   val campaign=readCampaign(atlas,hash)
   write(AtomicFile(path(hash,".map")),bytes);write(pointer,hash.toByteArray())
-  return@synchronized SavedGlobalAtlas(atlas,hash,campaign,powerFantasy)
+  return@synchronized SavedGlobalAtlas(atlas,hash,campaign,powerFantasy,BuiltinGlobalAtlas.identify(context,hash))
  }
  fun open():SavedGlobalAtlas? = synchronized(ioLock) {
   val h=try{read(pointer.openRead(),64).toString(Charsets.UTF_8)}catch(e:java.io.FileNotFoundException){
@@ -31,9 +31,9 @@ internal class GlobalAtlasStore(private val context:Context,slot:Int,private val
   val bytes=read(AtomicFile(path(h,".map")).openRead(),16*1024*1024)
   require(digest(bytes)==h){"本地地图完整性检查失败"}
   val atlas=GlobalAtlasImport.parse(bytes)
-  return@synchronized SavedGlobalAtlas(atlas,h,readCampaign(atlas,h),powerFantasy)
+  return@synchronized SavedGlobalAtlas(atlas,h,readCampaign(atlas,h),powerFantasy,BuiltinGlobalAtlas.identify(context,h))
  }
- fun openBuiltin():SavedGlobalAtlas=import(BuiltinGlobalAtlas.bytes(context).inputStream())
+ fun openBuiltin(preset:BuiltinAtlasPreset=BuiltinAtlasPreset.MODERN):SavedGlobalAtlas=import(BuiltinGlobalAtlas.bytes(context,preset).inputStream())
  private val campaignSuffix get()=if(powerFantasy)".power.campaign.json" else ".campaign.json"
  private fun readCampaign(atlas:GlobalAtlas,hash:String):GlobalCampaign? {
   val f=AtomicFile(path(hash,campaignSuffix))

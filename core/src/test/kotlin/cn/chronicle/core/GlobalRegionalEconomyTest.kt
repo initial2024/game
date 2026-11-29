@@ -37,4 +37,15 @@ class GlobalRegionalEconomyTest{
   assertTrue(GlobalRegionalEconomy.income(blocked,GlobalCampaignEngine.owners(atlas,blocked)).getValue("a")<income)
   GlobalCampaignEngine.verify(atlas,developed,hash)
  }
+ @Test fun regionalEstimatesPartitionCurrentOwnerPopulation(){
+  val c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42).copy(regionalDevelopment=mapOf("rb" to 3))
+  val b=GlobalRegionalEconomy.localEstimate(atlas,c,"rb")
+  val d=GlobalRegionalEconomy.localEstimate(atlas,c,"rc")
+  assertEquals(c.countries.getValue("b").population,b.population+d.population)
+  assertTrue(b.population>d.population)
+  assertTrue(b.population<c.countries.getValue("b").population)
+  val captured=c.copy(warOwners=mapOf("rb" to "a"))
+  assertEquals(captured.countries.getValue("b").population,GlobalRegionalEconomy.localEstimate(atlas,captured,"rc").population)
+ }
+
 }

@@ -147,7 +147,7 @@ class ReleaseSmokeTest {
   ctx.getSharedPreferences("inference",0).edit().putString("sha",sha).putInt("threads",2).putInt("context",512).commit()
 
   waitForWelcome()
-  click("开启纪年");click("建立国家");until {world().getJSONObject("chronicle").getBoolean("enabled")}
+  click("开启纪年");click("地区剧本");click("建立国家");until {world().getJSONObject("chronicle").getBoolean("enabled")}
   assertTrue(world().getJSONObject("sovereign").getJSONObject("guard").getInt("allocated")>0)
   screenshot("release-new-game")
   click("世界");click("打开世界舆图")

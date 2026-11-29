@@ -1,0 +1,4 @@
+Historical map data (separate data files): historical-basemaps contributors, GPL-3.0. Full license in LICENSE.txt. Source revision 4b5039e50d8d2464b065bd76ad6086cd4597108d.
+https://raw.githubusercontent.com/aourednik/historical-basemaps/4b5039e50d8d2464b065bd76ad6086cd4597108d/geojson/world_bc200.geojson
+https://raw.githubusercontent.com/aourednik/historical-basemaps/4b5039e50d8d2464b065bd76ad6086cd4597108d/geojson/world_1000.geojson
+Modified: named features only, grouped by SUBJECTO (fallback NAME), stable generated identifiers, selected Chinese translations. Source geometry unmodified. The editable JSON assets in this repository are the corresponding modified data. No warranty; approximate historical political/cultural extents, not comprehensive province boundaries. Unnamed areas omitted, no modern city layer attached. See upstream repository for provenance.

@@ -142,4 +142,27 @@ class GlobalCampaignDeviceTest {
   }finally{root.deleteRecursively()}
  }
 
+ @Test fun historicalPacksUseDistinctGeographyAndYears(){
+  val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+  val slot=99094;val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
+  try{
+   val store=GlobalAtlasStore(ctx,slot)
+   val ancient=store.openBuiltin(BuiltinAtlasPreset.ANCIENT)
+   val medieval=store.openBuiltin(BuiltinAtlasPreset.MEDIEVAL)
+   val modern=store.openBuiltin()
+   assertEquals(84,ancient.atlas.countries.size);assertEquals(86,ancient.atlas.regions.size)
+   assertEquals(128,medieval.atlas.countries.size);assertEquals(132,medieval.atlas.regions.size)
+   assertTrue(ancient.atlas.countries.any{it.sourceName=="汉帝国"})
+   assertTrue(medieval.atlas.countries.any{it.sourceName=="宋"})
+   assertTrue(medieval.atlas.countries.any{it.sourceName=="基辅罗斯"})
+   assertFalse(medieval.atlas.countries.any{it.sourceName=="俄罗斯"})
+   assertNotEquals(ancient.hash,medieval.hash);assertNotEquals(modern.hash,medieval.hash)
+   assertEquals(BuiltinAtlasPreset.MEDIEVAL,store.openBuiltin(BuiltinAtlasPreset.MEDIEVAL).preset)
+   val c=GlobalCampaignEngine.create(medieval.atlas,medieval.hash,medieval.atlas.countries.first().id,"中世纪",1000,42)
+   store.save(medieval.atlas,medieval.hash,c)
+   assertEquals(c,store.open()!!.campaign)
+   assertNull(store.openBuiltin().campaign)
+  }finally{root.deleteRecursively()}
+ }
+
 }

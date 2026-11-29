@@ -4,6 +4,17 @@ import kotlin.random.Random
 
 data class GlobalResourceProfile(val kind:String,val potential:Int)
 object GlobalRegionalEconomy {
+ data class LocalEstimate(val population:Long,val cities:Int)
+ /** Deterministic proportional display estimate, not a separate fiscal balance. */
+ fun localEstimate(atlas:GlobalAtlas,c:GlobalCampaign,region:String):LocalEstimate{
+  val owners=GlobalCampaignEngine.owners(atlas,c);val owner=owners.getValue(region)
+  val ids=owners.filterValues{it==owner}.keys.sorted();val total=c.countries.getValue(owner).population
+  val cityCounts=atlas.cities.mapNotNull{it.regionId}.groupingBy{it}.eachCount()
+  val weights=ids.associateWith{1L+(cityCounts[it]?:0)+(c.regionalDevelopment[it]?:0)}
+  val weightTotal=weights.values.sum();val floors=weights.mapValues{(_,w)->total*w/weightTotal}
+  val remainder=total-floors.values.sum();val rank=ids.indexOf(region)
+  return LocalEstimate(floors.getValue(region)+if(rank.toLong()<remainder)1 else 0,cityCounts[region]?:0)
+ }
  private val kinds=listOf("农业","矿业","商贸")
  private const val maxDeveloped=512
  // Synthetic scenario values, not inferred real-world resources or historical statistics.

@@ -1,0 +1,68 @@
+package cn.chronicle.game
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+
+/** Root global campaign, independent of the eight regional save slots. */
+@Composable internal fun GlobalLaunchScreen(vm:GameViewModel,onClose:()->Unit){
+ val context=LocalContext.current;val scope=rememberCoroutineScope()
+ var power by rememberSaveable{mutableStateOf(false)}
+ val normal=remember(context){GlobalAtlasStore(context,0)}
+ val fantasy=remember(context){GlobalAtlasStore(context,0,true)}
+ val store=if(power)fantasy else normal
+ var active by remember{mutableStateOf<SavedGlobalAtlas?>(null)}
+ var busy by remember{mutableStateOf(false)}
+ var error by remember{mutableStateOf("")}
+ var resume by rememberSaveable{mutableStateOf(false)}
+ fun open(block:suspend ()->SavedGlobalAtlas?){
+  if(busy)return;busy=true;error=""
+  scope.launch{try{val next=withContext(Dispatchers.IO){block()}?:error("没有可读取的地图");active=next;resume=true}
+  catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"读取失败"}finally{busy=false}}
+ }
+ val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+  if(uri!=null)open{context.contentResolver.openInputStream(uri)?.let{store.import(it)}?:error("无法打开文件")}
+ }
+ LaunchedEffect(Unit){if(resume)open{store.open()}}
+ val saved=active
+ if(saved!=null){
+  key(saved.hash,saved.powerFantasy){
+   GlobalAtlasPreview(saved.atlas,saved.hash,saved.campaign,saved.powerFantasy,
+    persist={c->withContext(Dispatchers.IO){store.save(saved.atlas,saved.hash,c)};active=saved.copy(campaign=c)},
+    localNarrate={facts->withContext(Dispatchers.IO){vm.models.ensureLoadedForChat();vm.models.narrate(facts)}},
+    localChat={card,q->withContext(Dispatchers.IO){vm.models.ensureLoadedForChat();vm.models.globalChat(card,q)}},
+    onImportMap={picker.launch(arrayOf("*/*"))},mapLoading=busy,mapError=error,preset=saved.preset,
+    modelSettings={ModelPanel(vm,compact=true)},
+    onClose={active=null;resume=false;error=""})
+  }
+ }else{
+  BackHandler(enabled=!busy){onClose()}
+  Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+   Text("全球纪年 · 统一开局",style=MaterialTheme.typography.headlineSmall)
+   Text("先选择世界底图，再选国家与人物。全球存档独立于地区剧本。")
+   ChronicleRuleSwitch("爽文模式（独立存档）",power,!busy){power=it}
+   Button(onClick={open{store.open()}},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-root-resume")){Text("继续全球纪年 / 默认地图")}
+   for(preset in BuiltinAtlasPreset.entries){
+    OutlinedButton(onClick={open{store.openBuiltin(preset)}},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-root-${preset.key}")){Text(preset.label)}
+   }
+   Text("历史剧本使用对应年份的近似历史疆域；没有完整古代省界和城市统计，未确认区域保留空白。")
+   OutlinedButton(onClick={picker.launch(arrayOf("*/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-root-import")){Text("导入自定义地图")}
+   Text("支持 A+ .map / 兼容 ZIP。导入不会覆盖其他地图的纪年。")
+   if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+   if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+   ModelPanel(vm)
+   TextButton(onClick=onClose,enabled=!busy){Text("返回地区剧本 / 首页")}
+  }
+ }
+}

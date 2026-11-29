@@ -13,6 +13,7 @@ cn.chronicle.game.CharacterRestartTest
 cn.chronicle.game.ChronicleClockUiTest
 cn.chronicle.game.ChronicleFeatureTest
 cn.chronicle.game.GlobalCampaignDeviceTest
+cn.chronicle.game.GlobalLaunchDeviceTest
 cn.chronicle.game.HubLiveTest
 cn.chronicle.game.MapIntegrationTest
 cn.chronicle.game.MapRestartTest
@@ -23,4 +24,4 @@ if bash scripts/run-android-suite.sh invalid unused --list; then
   echo "Invalid suite was accepted" >&2
   exit 1
 fi
-echo "ANDROID_SUITE_PREFLIGHT_PASS 10 test invocations; all original classes preserved"
+echo "ANDROID_SUITE_PREFLIGHT_PASS 11 test invocations; all original classes preserved"

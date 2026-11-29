@@ -27,6 +27,7 @@ case "$suite" in
     ;;
   campaign-storage)
     run_test cn.chronicle.game.GlobalCampaignDeviceTest global-campaign
+    run_test cn.chronicle.game.GlobalLaunchDeviceTest global-launch
     run_test cn.chronicle.game.ScreenTest,cn.chronicle.game.StorageTest screen-storage
     ;;
   maps-clock)
