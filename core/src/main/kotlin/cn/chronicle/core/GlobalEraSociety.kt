@@ -3,7 +3,7 @@ import kotlinx.serialization.Serializable
 import kotlin.random.Random
 
 /** Fictional scenario institutions, not historical claims about source geography. */
-@Serializable data class GlobalEraIdentity(val institution:String,val thought:String,val rulerTitle:String,val economicFocus:String,val taxTolerance:Int,val administrationCost:Long,val leader:String)
+@Serializable data class GlobalEraIdentity(val institution:String,val thought:String,val rulerTitle:String,val economicFocus:String,val taxTolerance:Int,val administrationCost:Long,val leader:String,val reformPressure:Int=0,val lastReformYear:Int?=null,val reformCount:Int=0)
 data class GlobalEraPresentation(val name:String,val identity:GlobalEraIdentity)
 object GlobalEraSociety {
  private data class Pattern(val institution:String,val thought:String,val title:String,val focus:String,val tolerance:Int,val expense:Long,val suffix:String)
@@ -40,8 +40,73 @@ object GlobalEraSociety {
   return c.copy(countries=next,notes=(c.notes+"【时代】按${c.era}生成架空政体、思想和治理资料；疆域与存档身份不变。").takeLast(32))
  }
  fun forNewState(era:String,seed:Long,id:String)=generate(era,seed,id).identity
+ const val reformCost=30L
+ const val cooldown=5
+ /** Institutions are era-bounded templates. Changing one preserves the actor, name and territory. */
+ fun options(c:GlobalCampaign,id:String):List<GlobalEraIdentity>{
+  val current=c.countries[id]?.identity?:return emptyList()
+  return patterns(c.era).filter{it.institution!=current.institution}.map{p->
+   current.copy(institution=p.institution,thought=p.thought,rulerTitle=p.title,economicFocus=p.focus,taxTolerance=p.tolerance,administrationCost=p.expense)
+  }
+ }
+ fun problem(c:GlobalCampaign,id:String):String?{
+  val n=c.countries[id]?:return "国家不存在"
+  val p=n.identity?:return "尚未生成时代制度"
+  return when{
+   id==c.home&&!GlobalLifeEngine.canGovern(c)->"当前人物无改革权限"
+   id in c.fallenStates->"国家已失去存续资格"
+   c.wars.any{it.attacker==id||it.defender==id}->"战争期间暂缓改革"
+   c.seaConflict?.let{it.attacker==id||it.defender==id}==true->"海上争端期间暂缓改革"
+   p.lastReformYear?.let{c.year-it<cooldown}==true->"制度改革冷却中（5年）"
+   p.reformCount>=3000->"改革记录达到上限"
+   n.stability<40->"国家稳定度不足40"
+   n.treasury<reformCost->"国库不足30"
+   else->null
+  }
+ }
+ private fun transition(c:GlobalCampaign,id:String,institution:String):GlobalCampaign{
+  val reason=problem(c,id);require(reason==null){reason.orEmpty()}
+  val n=c.countries.getValue(id);val p=n.identity!!
+  val target=options(c,id).firstOrNull{it.institution==institution}?:error("所选政体不适用于当前时代")
+  val changed=target.copy(lastReformYear=c.year,reformCount=p.reformCount+1,reformPressure=(p.reformPressure-35).coerceAtLeast(0))
+  val updated=n.copy(identity=changed,treasury=n.treasury-reformCost,stability=(n.stability-5).coerceAtLeast(0))
+  return c.copy(countries=c.countries+(id to updated),notes=(c.notes+"【政制】${n.name}由${p.institution}改革为${changed.institution}；思想转为${changed.thought}，支出30，稳定度-5。").takeLast(32))
+ }
+ fun reform(c:GlobalCampaign,institution:String):GlobalCampaign{
+  GlobalLifeEngine.requireGovern(c)
+  return transition(c,c.home,institution)
+ }
+ fun advance(c:GlobalCampaign):GlobalCampaign{
+  val states=c.countries.mapValues{(id,n)->
+   val p=n.identity?:return@mapValues n
+   if(id in c.fallenStates)return@mapValues n
+   val change=when{
+    n.stability<40->8
+    n.tax>p.taxTolerance->5
+    n.stability<60->2
+    else->-3
+   }
+   n.copy(identity=p.copy(reformPressure=(p.reformPressure+change).coerceIn(0,100)))
+  }
+  var next=c.copy(countries=states)
+  if(!c.autonomousWorld)return next
+  val candidates=states.keys.filter{it!=c.home&&states.getValue(it).identity?.reformPressure?.let{p->p>=60}==true}.sorted()
+  if(candidates.isEmpty())return next
+  val offset=Math.floorMod(c.year,candidates.size)
+  var count=0
+  for(id in candidates.drop(offset)+candidates.take(offset)){
+   if(count>=4)break
+   val n=next.countries.getValue(id);val p=n.identity?:continue
+   if(problem(next,id)!=null||n.treasury<reformCost+60)continue
+   // Only a reform with an actual fiscal or taxation advantage is considered.
+   val target=options(next,id).filter{it.taxTolerance>p.taxTolerance||it.administrationCost<p.administrationCost}
+    .sortedWith(compareBy<GlobalEraIdentity>{(n.tax-it.taxTolerance).coerceAtLeast(0)}.thenBy{it.administrationCost}.thenByDescending{it.taxTolerance}.thenBy{it.institution}).firstOrNull()?:continue
+   next=transition(next,id,target.institution);count++
+  }
+  return next
+ }
  fun verify(c:GlobalCampaign){
   val options=patterns(c.era)
-  require(c.countries.values.all{n->n.identity?.let{p->GlobalLifeEngine.nameValid(p.leader)&&options.any{it.institution==p.institution&&it.thought==p.thought&&it.title==p.rulerTitle&&it.focus==p.economicFocus&&it.tolerance==p.taxTolerance&&it.expense==p.administrationCost}}?:true}){"时代制度数据无效"}
+  require(c.countries.values.all{n->n.identity?.let{p->GlobalLifeEngine.nameValid(p.leader)&&p.reformPressure in 0..100&&p.reformCount in 0..3000&&(p.lastReformYear?.let{it in -5000..c.year}?: (p.reformCount==0))&&(p.reformCount==0)==(p.lastReformYear==null)&&options.any{it.institution==p.institution&&it.thought==p.thought&&it.title==p.rulerTitle&&it.focus==p.economicFocus&&it.tolerance==p.taxTolerance&&it.expense==p.administrationCost}}?:true}){"时代制度数据无效"}
  }
 }

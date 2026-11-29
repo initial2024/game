@@ -187,6 +187,6 @@ object GlobalCampaignEngine {
   val market=GlobalLivingEconomy.advance(atlas,protected,blockedSeaTrade)
   val events=GlobalWorldEvents.advance(atlas,market)
   val independent=GlobalIndependenceEngine.advanceNpc(atlas,events)
-  return GlobalLocalEconomy.evolve(atlas,c,GlobalReunificationEngine.advanceNpc(atlas,independent))
+  return GlobalEraSociety.advance(GlobalLocalEconomy.evolve(atlas,c,GlobalReunificationEngine.advanceNpc(atlas,independent)))
  }
 }

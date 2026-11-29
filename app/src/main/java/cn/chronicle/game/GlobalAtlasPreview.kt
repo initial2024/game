@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var randomSeed by remember(hash){mutableStateOf<Long?>(kotlin.random.Random.nextLong())}
  var adaptNames by remember(hash){mutableStateOf(preset==null)}
  var confirmEraAdapt by remember(hash){mutableStateOf(false)}
+ var showPolitics by remember(hash){mutableStateOf(false)}
  var showImportMap by remember(hash){mutableStateOf(false)}
  var showSetup by remember(hash){mutableStateOf(false)}
  var showSettings by remember(hash){mutableStateOf(false)}
@@ -83,7 +84,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var unitName by remember(hash){mutableStateOf("镇远营")}
  var stationSearch by remember(hash){mutableStateOf("")}
  var moveRegion by remember(hash){mutableStateOf<String?>(null)}
- BackHandler {if(!saving&&!mapLoading){playing=false;when{confirmEraAdapt->confirmEraAdapt=false;showImportMap->showImportMap=false;showSetup->showSetup=false;showSettings->showSettings=false;showControls->showControls=false;showGuide->showGuide=false;showConstruction->{showConstruction=false;manageTarget=null;appointFirst=false};showMapOptions->showMapOptions=false;showEvents->showEvents=false;showMarket->showMarket=false;showNeighbors->showNeighbors=false;showOverview->showOverview=false;showHistory->showHistory=false;pickingStation->{pickingStation=false;showUnits=true;failure=""};moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ BackHandler {if(!saving&&!mapLoading){playing=false;when{showPolitics->showPolitics=false;confirmEraAdapt->confirmEraAdapt=false;showImportMap->showImportMap=false;showSetup->showSetup=false;showSettings->showSettings=false;showControls->showControls=false;showGuide->showGuide=false;showConstruction->{showConstruction=false;manageTarget=null;appointFirst=false};showMapOptions->showMapOptions=false;showEvents->showEvents=false;showMarket->showMarket=false;showNeighbors->showNeighbors=false;showOverview->showOverview=false;showHistory->showHistory=false;pickingStation->{pickingStation=false;showUnits=true;failure=""};moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
@@ -110,7 +111,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  val eraPreview=remember(atlas,era,randomSeed,adaptNames){GlobalEraSociety.preview(atlas,era,randomSeed?:hash.take(15).toLong(16),adaptNames)}
  val previewLabels=remember(eraPreview){eraPreview.mapValues{it.value.name}}
  fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:previewLabels[id]?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
- val dialogOpen=mapLoading||confirmEraAdapt||pickingStation||showGuide||showConstruction||showImportMap||showSetup||showSettings||showControls||showMapOptions||showEvents||showMarket||showNeighbors||showOverview||showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
+ val dialogOpen=mapLoading||showPolitics||confirmEraAdapt||pickingStation||showGuide||showConstruction||showImportMap||showSetup||showSettings||showControls||showMapOptions||showEvents||showMarket||showNeighbors||showOverview||showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
  LaunchedEffect(dialogOpen){if(dialogOpen)playing=false}
  LaunchedEffect(hash,playing,speed,dialogOpen){if(playing)while(isActive){delay(1800L/speed);val current=campaign;if(current==null||current.year>=9999){playing=false;break};if(!saving&&!dialogOpen&&playing)change(auto=true){GlobalCampaignEngine.advanceMonth(atlas,current)}}}
  val regionCounts=remember(regionOwner){regionOwner.values.groupingBy{it}.eachCount()}
@@ -172,7 +173,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  }
  GlobalPreviewSection {
  if(showControls)campaign?.let{c->AlertDialog(onDismissRequest={showControls=false},title={Text("纪年菜单")},text={Column(Modifier.fillMaxWidth().heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-  ChronicleMenuGroup("治国与人物",listOf("中央建设与任官" to {manageTarget=null;appointFirst=false;showConstruction=true},"军政" to {showUnits=true},"朝堂" to {showCivic=true},"人物" to {showLife=true},"科技" to {showDevelopment=true},"海贸与舰队" to {showSea=true},"资源市场" to {showMarket=true})){showControls=false}
+  ChronicleMenuGroup("治国与人物",listOf("中央建设与任官" to {manageTarget=null;appointFirst=false;showConstruction=true},"军政" to {showUnits=true},"朝堂" to {showCivic=true},"政制改革" to {showPolitics=true},"人物" to {showLife=true},"科技" to {showDevelopment=true},"海贸与舰队" to {showSea=true},"资源市场" to {showMarket=true})){showControls=false}
   HorizontalDivider()
   ChronicleMenuGroup("天下与史册",listOf("天下形势" to {showOverview=true},"疆域回放" to {showHistory=true},"世界事件" to {showEvents=true},"史册与AI" to {showChronicle=true})){showControls=false}
   HorizontalDivider()
@@ -181,6 +182,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   if(onImportMap!=null)OutlinedButton(onClick={showControls=false;showImportMap=true},enabled=!saving&&!mapLoading,modifier=Modifier.fillMaxWidth()){Text("导入自定义地图")}
   if(c.powerFantasy)OutlinedButton(onClick={showControls=false;showPerks=true},modifier=Modifier.fillMaxWidth(),enabled=!saving){Text("爽文特权设置")}
  }},confirmButton={TextButton(onClick={showControls=false}){Text("关闭")}})}
+ if(showPolitics)campaign?.let{game->GlobalPoliticsDialog(game,saving,{institution->change{GlobalEraSociety.reform(game,institution)}},{showPolitics=false})}
  if(confirmEraAdapt)campaign?.let{game->AlertDialog(onDismissRequest={confirmEraAdapt=false},title={Text("为现有纪年生成时代国情")},text={Text("按${game.era}补全尚未生成的政体、思想和治理资料，替换仍使用原图名称的国家。手动更名、疆域、资金、人物、历史及已有制度保留。生成后按新制度结算年度行政成本与税收稳定性。")},confirmButton={TextButton(onClick={change{GlobalEraSociety.apply(atlas,game,true)};confirmEraAdapt=false},enabled=!saving&&GlobalLifeEngine.canGovern(game)){Text("确认生成")}},dismissButton={TextButton(onClick={confirmEraAdapt=false}){Text("取消")}})}
  if(showGuide)GlobalGuideDialog(atlas,campaign,saving,{action->
   showGuide=false
@@ -499,7 +501,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
      val n=game.countries.getValue(id)
      if(s.kind=="country"){
       countries[id]?.sourceName?.takeIf{it!=n.name}?.let{Text("原图国名：$it",style=MaterialTheme.typography.bodySmall)}
-      n.identity?.let{p->Text("政权：${p.institution} · 思想：${p.thought}",style=MaterialTheme.typography.titleSmall);Text("${p.rulerTitle}："+(if(id==game.home&&GlobalLifeEngine.canGovern(game))game.actor?.name?:p.leader else p.leader));Text("经济取向：${p.economicFocus} · 税率超过${p.taxTolerance}%时稳定度下降 · 年度行政支出增加${p.administrationCost}",style=MaterialTheme.typography.bodySmall)}
+      n.identity?.let{p->Text("政权：${p.institution} · 思想：${p.thought}",style=MaterialTheme.typography.titleSmall);Text("${p.rulerTitle}："+(if(id==game.home&&GlobalLifeEngine.canGovern(game))game.actor?.name?:p.leader else p.leader));Text("经济取向：${p.economicFocus} · 税率超过${p.taxTolerance}%时稳定度下降 · 年度行政支出增加${p.administrationCost}",style=MaterialTheme.typography.bodySmall);Text("改革压力：${p.reformPressure}/100 · 历史改革${p.reformCount}次",style=MaterialTheme.typography.labelSmall)}
       if(id==game.home&&preset==null&&game.countries.values.any{it.identity==null})OutlinedButton(onClick={picked=null;confirmEraAdapt=true},enabled=!saving&&GlobalLifeEngine.canGovern(game)){Text("为已有纪年生成时代国情")}
      }
      game.dynamicCountries[id]?.let{founded->Text("新建国家 · ${founded.year}年${founded.month+1}月独立 · 原属 ${countryName(founded.parent)}",style=MaterialTheme.typography.bodySmall)}

@@ -38,4 +38,37 @@ class GlobalEraSocietyTest{
   assertEquals(512,names.values.map{it.name}.distinct().size)
   assertEquals(names,GlobalEraSociety.preview(large.copy(countries=large.countries.reversed()),"古代",42,true))
  }
+ @Test fun reformPreservesTerritoryAndChargesBudgetWithCooldown(){
+  val c=GlobalEraSociety.apply(atlas,GlobalCampaignEngine.create(atlas,hash,"cn","古代",1000,42),true)
+  val before=c.countries.getValue(c.home)
+  val target=GlobalEraSociety.options(c,c.home).first()
+  val next=GlobalEraSociety.reform(c,target.institution)
+  val n=next.countries.getValue(c.home)
+  assertEquals(before.treasury-30,n.treasury);assertEquals(before.stability-5,n.stability)
+  assertEquals(target.thought,n.identity!!.thought);assertEquals(1,n.identity!!.reformCount)
+  assertEquals(before.name,n.name);assertEquals(c.actor,next.actor)
+  assertEquals(GlobalCampaignEngine.owners(atlas,c),GlobalCampaignEngine.owners(atlas,next))
+  assertFails{GlobalEraSociety.reform(next,before.identity!!.institution)}
+  assertFails{GlobalEraSociety.reform(c,"现代不存在的制度")}
+  assertFails{GlobalEraSociety.reform(c.copy(countries=c.countries+(c.home to before.copy(treasury=0))),target.institution)}
+  assertEquals(next,SaveJson.decodeFromString(GlobalCampaign.serializer(),SaveJson.encodeToString(GlobalCampaign.serializer(),next)))
+  GlobalCampaignEngine.verify(atlas,next,hash)
+ }
+ @Test fun pressureAndNpcReformsDoNotForcePlayer(){
+  val c=GlobalEraSociety.apply(atlas,GlobalCampaignEngine.create(atlas,hash,"cn","古代",1000,42),true)
+  val foreign=c.countries.getValue("ru")
+  val initial=GlobalEraSociety.options(c,"ru").plus(foreign.identity!!).first{it.taxTolerance==22}
+  val home=c.countries.getValue("cn")
+  val stressed=c.copy(autonomousWorld=true,countries=c.countries+mapOf(
+   "ru" to foreign.copy(tax=30,stability=70,treasury=500,identity=initial.copy(reformPressure=60)),
+   "cn" to home.copy(tax=35,identity=home.identity!!.copy(reformPressure=90))))
+  val next=GlobalEraSociety.advance(stressed)
+  assertEquals(home.identity!!.institution,next.countries.getValue("cn").identity!!.institution)
+  assertEquals(0,next.countries.getValue("cn").identity!!.reformCount)
+  assertEquals(1,next.countries.getValue("ru").identity!!.reformCount)
+  assertEquals(470L,next.countries.getValue("ru").treasury)
+  assertEquals(0,GlobalEraSociety.advance(stressed.copy(autonomousWorld=false)).countries.getValue("ru").identity!!.reformCount)
+  GlobalCampaignEngine.verify(atlas,next,hash)
+ }
+
 }
