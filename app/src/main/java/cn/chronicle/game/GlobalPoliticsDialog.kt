@@ -29,7 +29,7 @@ import cn.chronicle.core.*
     Text("高税负和低稳定度增加压力。改革会改变制度、治理思想及财政参数，不会自动改变国名、疆域或玩家权限。",style=MaterialTheme.typography.bodySmall)
     options.forEach{p->
      OutlinedCard(Modifier.fillMaxWidth()){Row(Modifier.padding(8.dp),verticalAlignment=Alignment.CenterVertically){
-      RadioButton(selected==p.institution,{selected=p.institution},enabled=!saving)
+      RadioButton(selected==p.institution,{selected=p.institution},enabled=!saving,modifier=Modifier.testTag("global-politics-option-"+p.institution))
       Column(Modifier.weight(1f)){Text(p.institution);Text("${p.thought} · ${p.rulerTitle}",style=MaterialTheme.typography.bodySmall);Text("税收阈值${p.taxTolerance}% · 行政费用+${p.administrationCost}",style=MaterialTheme.typography.labelSmall)}
      }}
     }

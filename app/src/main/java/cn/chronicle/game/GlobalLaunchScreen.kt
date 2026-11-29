@@ -97,9 +97,11 @@ import kotlinx.coroutines.*
 
 /** Shared import settings for the root launcher and the original regional map. */
 @Composable internal fun AtlasEraFields(era:String,year:String,enabled:Boolean,onEra:(AtlasScenario)->Unit,onYear:(String)->Unit){
+ Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)){
  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
   AtlasScenario.eras.forEach{value->FilterChip(era==value,{onEra(AtlasScenario.defaultFor(value))},label={Text(value)},enabled=enabled,modifier=Modifier.testTag("atlas-import-era-$value"))}
  }
  OutlinedTextField(year,{onYear(it.take(6))},label={Text("自定义地图开局年份")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("atlas-import-year"),isError=AtlasScenario.parse(era,year)==null)
  Text("时代改变模拟制度和名称，不改变导入疆域；已有纪年继续使用原存档。",style=MaterialTheme.typography.bodySmall)
+ }
 }

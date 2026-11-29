@@ -336,8 +336,35 @@ class GlobalCampaignDeviceTest {
   assertNull(AtlasScenario.parse("古代","3001"))
   assertNull(AtlasScenario.parse("古代",""))
   compose.setContent{MaterialTheme{var era by androidx.compose.runtime.remember{androidx.compose.runtime.mutableStateOf("古代")};var year by androidx.compose.runtime.remember{androidx.compose.runtime.mutableStateOf("-200")};AtlasEraFields(era,year,true,{era=it.era;year=it.year.toString()},{year=it})}}
-  compose.onNodeWithTag("atlas-import-era-近代").performScrollTo().performClick()
+  compose.onNodeWithTag("atlas-import-era-近代").performScrollTo().assertIsDisplayed().performClick()
+  compose.onNodeWithTag("atlas-import-era-近代").assertIsSelected()
   compose.onNodeWithTag("atlas-import-year").assertTextContains("1800",substring=true)
+ }
+
+ @Test fun politicsSelectionRequiresConfirmationAndPersists(){
+  val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+  val slot=99103;val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
+  try{
+   val store=GlobalAtlasStore(ctx,slot);val saved=store.import(map().inputStream())
+   val initial=GlobalEraSociety.apply(saved.atlas,GlobalCampaignEngine.create(saved.atlas,saved.hash,"A","古代",-200,42),true)
+   val target=GlobalEraSociety.options(initial,"A").first()
+   store.save(saved.atlas,saved.hash,initial)
+   val result=java.util.concurrent.atomic.AtomicReference(initial)
+   compose.setContent{MaterialTheme{
+    var c by androidx.compose.runtime.remember{androidx.compose.runtime.mutableStateOf(initial)}
+    GlobalPoliticsDialog(c,false,{institution->val next=GlobalEraSociety.reform(c,institution);store.save(saved.atlas,saved.hash,next);c=next;result.set(next)},{})
+   }}
+   compose.onNodeWithTag("global-politics-confirm").assertIsNotEnabled()
+   compose.onNodeWithTag("global-politics-option-"+target.institution).performScrollTo().performClick()
+   assertEquals(initial,store.open()!!.campaign)
+   compose.onNodeWithTag("global-politics-confirm").assertIsEnabled().performClick()
+   compose.waitUntil(20000){result.get()!=initial}
+   val next=store.open()!!.campaign!!
+   assertEquals(target.institution,next.countries.getValue("A").identity!!.institution)
+   assertEquals(initial.countries.getValue("A").treasury-30,next.countries.getValue("A").treasury)
+   assertEquals(initial.mapHash,next.mapHash)
+   compose.onNodeWithTag("global-politics-confirm").assertIsNotEnabled()
+  }finally{root.deleteRecursively()}
  }
 
 }
