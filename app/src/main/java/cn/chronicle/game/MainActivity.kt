@@ -283,9 +283,15 @@ class MainActivity:ComponentActivity() {
   Choices(listOf("存档","史书","模型","设置"),group,{group=it})
   when(group) {
    "存档" -> Panel("纪年存档","自动保存 · 最多8个独立槽位") {
-    ui.slots.drop(savePage*4).take(4).forEach {slot->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-     OutlinedButton(onClick={vm.load(slot.id)},enabled=!ui.busy,modifier=Modifier.weight(1f)){Text("${if(slot.id==ui.slot) "●" else "○"} 槽${slot.id} · ${slot.name} · ${slot.turn*3}个月")}
-     TextButton(onClick={deletingSlot=slot},enabled=!ui.busy,modifier=Modifier.testTag("delete-save-${slot.id}")){Text("删除")}
+    ui.slots.drop(savePage*4).take(4).forEach {slot->Surface(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium,color=if(slot.id==ui.slot)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh){
+     Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(slot.name,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis);Text(if(slot.id==ui.slot)"当前存档"else"槽 ${slot.id}",style=MaterialTheme.typography.labelSmall)}
+      Text("已演化 ${slot.turn*3}个月",style=MaterialTheme.typography.bodySmall)
+      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+       OutlinedButton(onClick={vm.load(slot.id)},enabled=!ui.busy,modifier=Modifier.weight(1f)){Text("${if(slot.id==ui.slot) "●" else "○"} 槽${slot.id} · ${slot.name} · ${slot.turn*3}个月",maxLines=1,overflow=TextOverflow.Ellipsis)}
+       TextButton(onClick={deletingSlot=slot},enabled=!ui.busy,modifier=Modifier.testTag("delete-save-${slot.id}")){Text("删除")}
+      }
+     }
     }}
     if(ui.slots.size>4)Row {TextButton(onClick={savePage--},enabled=savePage>0){Text("上一页")};TextButton(onClick={savePage++},enabled=(savePage+1)*4<ui.slots.size){Text("下一页")}}
     Row {TextButton(onClick=new){Text("新建")};TextButton(onClick={vm.manualSave()}){Text("手动快照")}}

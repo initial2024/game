@@ -10,6 +10,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -29,27 +31,49 @@ import cn.chronicle.core.*
  var showAuxiliary by remember {mutableStateOf(false)}
  var auxiliaryEndpoint by remember {mutableStateOf("")};var auxiliaryModel by remember {mutableStateOf("")};var auxiliaryKey by remember {mutableStateOf("")}
  val list=rememberLazyListState()
- LaunchedEffect(chat.records.size,chat.partial){if(chat.records.isNotEmpty())list.animateScrollToItem(chat.records.size-1)}
+ LaunchedEffect(chat.records.size,chat.partial.isNotBlank()){
+  val count=chat.records.size+(if(chat.records.isEmpty())1 else 0)+(if(chat.partial.isNotBlank())1 else 0)
+  if(count>0)list.scrollToItem(count-1)
+ }
  Dialog(onDismissRequest={vm.closeChat()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
   val focus=LocalFocusManager.current
   val keyboard=LocalSoftwareKeyboardController.current
   Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId=true }) {Column(Modifier.fillMaxSize().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-   Row {Text("与${p.name}交谈",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge);TextButton(onClick={vm.closeChat()}){Text("关闭对话")}}
+   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.primaryContainer){Box(Modifier.size(40.dp),contentAlignment=Alignment.Center){Text(p.name.take(1),style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.onPrimaryContainer)}}
+    Column(Modifier.weight(1f)){Text("与${p.name}交谈",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);Text(p.role,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary)}
+    TextButton(onClick={vm.closeChat()}){Text("关闭对话")}
+   }
    Text("${p.role} · ${DialogueEngine.identity(w,p)} · ${when{model.loaded->"本地 AI";model.loading->"本地模型加载中";model.exists&&vm.models.autoLoadOnChat->"发送时自动加载本地 AI";else->"规则模板"}}",style=MaterialTheme.typography.labelSmall)
    Text("信任${p.trust} / ${if(DialogueEngine.foreign(w,p)!=null)"履约意愿"else"忠诚"}${p.loyalty} / 怀疑${p.suspicion}",style=MaterialTheme.typography.labelSmall)
    HorizontalDivider()
    LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=list,verticalArrangement=Arrangement.spacedBy(10.dp)){
     if(chat.records.isEmpty())item {Text("可以询问近况、政策或求学意愿。正式调查、派学和任免需要单独确认。")}
-    itemsIndexed(chat.records){_,d->Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=if(d.role=="user")MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)){Column(Modifier.padding(12.dp)){Text(if(d.role=="user")"你 · 第${d.day}日" else "${p.name} · ${when(d.source){"model"->"本地模型";"auxiliary"->"本地＋API";else->"规则模板"}}",style=MaterialTheme.typography.labelSmall);Text(d.text);TextButton(onClick={onDecree(p.id,d.text)},enabled=!chat.working,modifier=Modifier.testTag("decree-${d.role}")){Text("拟为旨意")}}}}
-    if(chat.partial.isNotBlank())item {Text(chat.partial)}
+    itemsIndexed(chat.records){_,d->
+     val user=d.role=="user"
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=if(user)Arrangement.End else Arrangement.Start){
+      Surface(Modifier.fillMaxWidth(.88f),shape=MaterialTheme.shapes.large,color=if(user)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh){
+       Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+        Text(if(user)"你 · 第${d.day}日" else "${p.name} · ${when(d.source){"model"->"本地模型";"auxiliary"->"本地＋API";else->"规则模板"}}",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary)
+        Text(d.text,style=MaterialTheme.typography.bodyLarge)
+        TextButton(onClick={onDecree(p.id,d.text)},enabled=!chat.working,modifier=Modifier.testTag("decree-${d.role}")){Text("拟为旨意")}
+       }
+      }
+     }
+    }
+    if(chat.partial.isNotBlank())item {Surface(Modifier.fillMaxWidth(.88f),shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceContainerHigh){Column(Modifier.padding(12.dp)){Text("正在回复",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary);Text(chat.partial)}}}
    }
    if(chat.relationship.isNotBlank())Text("本次：${chat.relationship}",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelSmall)
    Text(chat.note,maxLines=2,style=MaterialTheme.typography.labelSmall)
    if(model.loading) {LinearProgressIndicator(Modifier.fillMaxWidth());Text(model.status,maxLines=1,style=MaterialTheme.typography.labelSmall)}
    if(DialogueEngine.access(w,p.id)==null){
-    Row {DialogueEngine.approaches.take(3).forEach {a->FilterChip(selected=a==approach,onClick={approach=a},label={Text(a)})}}
+    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){DialogueEngine.approaches.take(3).forEach {a->FilterChip(selected=a==approach,onClick={approach=a},label={Text(a)})}}
     OutlinedTextField(text,{text=it.take(400)},modifier=Modifier.fillMaxWidth().heightIn(max=120.dp).testTag("release-character-chat-input"),label={Text("说些什么…")},enabled=!chat.working,maxLines=3)
-    Row {if(chat.working)OutlinedButton(onClick={vm.cancelAi()}){Text(if(model.loading)"取消加载"else"取消生成")}else Button(onClick={focus.clearFocus();keyboard?.hide();vm.sendChat(text,approach);text=""},enabled=text.isNotBlank()){Text("发送对话")};ModelPanel(vm,compact=true);if(chat.note.isNotBlank())TextButton(onClick={showFeedback=true}){Text("反馈")}}
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     if(chat.working)OutlinedButton(onClick={vm.cancelAi()},modifier=Modifier.weight(1f)){Text(if(model.loading)"取消加载"else"取消生成")}else Button(onClick={focus.clearFocus();keyboard?.hide();vm.sendChat(text,approach);text=""},enabled=text.isNotBlank(),modifier=Modifier.weight(1f)){Text("发送对话")}
+     if(chat.note.isNotBlank())TextButton(onClick={showFeedback=true}){Text("反馈")}
+    }
+    ModelPanel(vm,compact=true)
     if(!chat.working)TextButton(onClick={showAuxiliary=true},enabled=text.isNotBlank()){Text("本次使用本地 AI ＋辅助 API")}
    }
   }}

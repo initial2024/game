@@ -7,7 +7,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,5 +71,36 @@ internal object ChronicleAppearance{
  Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
   Text(label,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
   Switch(checked,onCheckedChange=onChange,enabled=enabled)
+ }
+}
+
+@Composable internal fun ChronicleStatGrid(stats:List<Pair<String,String>>){
+ Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+  stats.chunked(2).forEach{pair->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+   pair.forEach{(label,value)->Surface(Modifier.weight(1f),color=MaterialTheme.colorScheme.surfaceContainerHigh,shape=MaterialTheme.shapes.medium){
+    Column(Modifier.padding(horizontal=10.dp,vertical=9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+     Text(label,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+     Text(value,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+    }
+   }}
+   if(pair.size==1)Spacer(Modifier.weight(1f))
+  }}
+ }
+}
+@Composable internal fun ChronicleMeter(label:String,value:Int){
+ Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(label,style=MaterialTheme.typography.labelMedium);Text("$value/100",style=MaterialTheme.typography.labelMedium)}
+  LinearProgressIndicator(progress={value.coerceIn(0,100)/100f},modifier=Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)))
+ }
+}
+@Composable internal fun ChronicleSection(title:String,initiallyOpen:Boolean=true,content:@Composable ColumnScope.()->Unit){
+ var open by remember(title){mutableStateOf(initiallyOpen)}
+ Surface(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceContainerHigh){
+  Column(Modifier.padding(horizontal=10.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+   TextButton(onClick={open=!open},modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(4.dp)){
+    Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleSmall);Text(if(open)"收起"else"展开",style=MaterialTheme.typography.labelSmall)
+   }
+   if(open)content()
+  }
  }
 }
