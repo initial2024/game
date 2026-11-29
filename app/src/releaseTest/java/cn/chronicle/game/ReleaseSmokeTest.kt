@@ -23,6 +23,13 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Black-box release tests intentionally never reference obfuscated game/core classes. */
+private fun reportPhysicalEvidence(marker:String) {
+ val nonce=InstrumentationRegistry.getArguments().getString("chronicle_evidence_nonce")?:return
+ require(nonce.matches(Regex("[a-f0-9]{32}")))
+ val bundle=android.os.Bundle().apply {putString("chronicle_evidence", "$nonce $marker")}
+ InstrumentationRegistry.getInstrumentation().sendStatus(2,bundle)
+}
+
 class ReleaseSmokeTest {
  private val ins get()=InstrumentationRegistry.getInstrumentation()
  private val ctx get()=ins.targetContext
@@ -241,6 +248,7 @@ class ReleaseSmokeTest {
   val db=SQLiteDatabase.openDatabase(ctx.getDatabasePath("chronicle.db").path,null,SQLiteDatabase.OPEN_READONLY)
   db.use {d->assertTrue(d.rawQuery("SELECT content FROM dialogues WHERE role='assistant' AND source='model'",null).use {it.moveToFirst()&&it.getString(0).isNotBlank()})}
   println("RELEASE_MINIFIED_MAP_DATABASE_AND_REAL_MODEL_CHAT=true AUTO_LOAD_ON_FIRST_SEND=true model=$variant sha=$sha")
+  reportPhysicalEvidence("REAL_MODEL_CHAT model=$variant sha=$sha")
  }
 }
 
@@ -253,5 +261,6 @@ class ReleaseRestoreTest {
   h.until {h.scene().getJSONObject("places").getJSONObject("county-jingji-01").getString("name")=="长安新县"}
   h.screenshot("release-restarted-map")
   println("RELEASE_FULL_PROCESS_RESTART_MAP_PERSISTENCE=true")
+  reportPhysicalEvidence("MAP_RESTART_PASS")
  }
 }

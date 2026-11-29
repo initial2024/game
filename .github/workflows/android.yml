@@ -272,6 +272,19 @@ jobs:
       - name: Prepare pinned Qwen3 and MoE engine
         run: bash scripts/prepare-pinned-engine.sh
       - run: bash scripts/gradle-network-retry.sh "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" -Pchronicle.testRelease=true :app:assembleRelease :app:assembleReleaseAndroidTest
+      - name: Bind private ARM64 test pair to source and engine
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/arm64-private-pair"
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "$RUNNER_TEMP/arm64-private-pair/game.apk"
+          cp app/build/outputs/apk/androidTest/release/app-release-androidTest.apk "$RUNNER_TEMP/arm64-private-pair/test.apk"
+          python3 scripts/audit-arm64-apk.py "$RUNNER_TEMP/arm64-private-pair/game.apk"
+          (cd "$RUNNER_TEMP/arm64-private-pair"; printf '%s\n' "$GITHUB_SHA" > source-sha.txt; git -C "$RUNNER_TEMP/chronicle-llama" rev-parse HEAD > engine-sha.txt; sha256sum game.apk test.apk source-sha.txt engine-sha.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64-private-test-pair
+          path: ${{ runner.temp }}/arm64-private-pair
+          if-no-files-found: error
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
