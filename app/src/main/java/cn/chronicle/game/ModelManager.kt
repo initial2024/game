@@ -25,6 +25,7 @@ import java.net.URLEncoder
 import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -66,7 +67,7 @@ class ModelManager(private val app:Context) {
  fun refreshInstalled() {
   val existsNow=model.isFile
   val pausedNow=partial.isFile
-  mutable.value=mutable.value.let {s->
+  mutable.update {s->
    if(s.exists==existsNow&&s.paused==pausedNow)s
    else s.copy(exists=existsNow,paused=pausedNow)
   }
@@ -114,11 +115,11 @@ class ModelManager(private val app:Context) {
  var threads:Int get()=prefs.getInt("threads",minOf(4,Runtime.getRuntime().availableProcessors()).coerceAtLeast(1)); set(v){prefs.edit().putInt("threads",v.coerceIn(1,8)).apply()}
  var contextLimit:Int get()=prefs.getInt("context",1024); set(v){prefs.edit().putInt("context",v.coerceIn(512,2048)).apply()}
  var autoLoadOnChat:Boolean get()=prefs.getBoolean("auto-load-chat",true);set(value){prefs.edit().putBoolean("auto-load-chat",value).apply()}
- private fun update(s:String,work:Boolean=false,progress:Float=mutable.value.progress) {mutable.value=mutable.value.copy(status=s,working=work,progress=progress,exists=model.exists(),paused=partial.exists())}
+ private fun update(s:String,work:Boolean=false,progress:Float=mutable.value.progress) {mutable.update{it.copy(status=s,working=work,progress=progress,exists=model.exists(),paused=partial.exists())}}
  var downloadSource:String get()=prefs.getString("download-source","auto")?:"auto";set(value){require(value in ModelTransfer.sources);prefs.edit().putString("download-source",value).apply()}
  @Volatile var foreground=true
  private var pendingAutoLoad=false
- init {scope.launch {ModelTransfer.state.collect {transfer->if(transfer.serial!=0L){mutable.value=mutable.value.copy(status=transfer.message,working=transfer.working,progress=transfer.progress,exists=model.exists(),paused=partial.exists());if(transfer.completed&&transfer.autoLoad&&!isLoaded){pendingAutoLoad=true;if(foreground){pendingAutoLoad=false;load()}}}}}}
+ init {scope.launch {ModelTransfer.state.collect {transfer->if(transfer.serial!=0L){mutable.update{it.copy(status=transfer.message,working=transfer.working,progress=transfer.progress,exists=model.exists(),paused=partial.exists())};if(transfer.completed&&transfer.autoLoad&&!isLoaded){pendingAutoLoad=true;if(foreground){pendingAutoLoad=false;load()}}}}}}
  fun resumed(){foreground=true;if(pendingAutoLoad){pendingAutoLoad=false;load()}}
  fun download(spec:ModelSpec=ModelCatalog.builtIn.first(),autoLoad:Boolean=true){
   if(mutable.value.working||ModelTransfer.state.value.working)return

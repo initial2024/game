@@ -96,4 +96,17 @@ class AutoLoadChatTest {
   assertFalse(manager.state.value.working);assertFalse(manager.state.value.loading);assertFalse(manager.isLoaded)
   assertTrue(manager.state.value.status.contains("加载已取消"))
  }
+ @Test fun newlyStagedModelIsReflectedWithoutLoading()=isolated {manager,root,_->
+  val file=File(root,"models/active.gguf")
+  assertFalse(manager.state.value.exists)
+  file.writeText("staged fixture")
+  manager.refreshInstalled()
+  assertTrue(manager.state.value.exists)
+  assertFalse(manager.isLoaded)
+  assertFalse(manager.state.value.loading)
+  assertTrue(file.delete())
+  manager.refreshInstalled()
+  assertFalse(manager.state.value.exists)
+ }
+
 }

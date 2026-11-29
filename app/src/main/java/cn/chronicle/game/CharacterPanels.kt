@@ -26,6 +26,7 @@ import cn.chronicle.core.*
 @Composable fun CharacterChat(vm:GameViewModel,w:World,onDecree:(Int,String)->Unit){
  val chat by vm.chat.collectAsState();val model by vm.models.state.collectAsState()
  val p=w.people.find {it.id==chat.person}?:return
+ LaunchedEffect(p.id){vm.models.refreshInstalled()}
  var text by rememberSaveable(p.id){mutableStateOf("")};var approach by rememberSaveable(p.id){mutableStateOf("倾听")}
  var showFeedback by remember {mutableStateOf(false)}
  var showAuxiliary by remember {mutableStateOf(false)}
@@ -44,7 +45,7 @@ import cn.chronicle.core.*
     Column(Modifier.weight(1f)){Text("与${p.name}交谈",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);Text(p.role,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary)}
     TextButton(onClick={vm.closeChat()}){Text("关闭对话")}
    }
-   Text("${p.role} · ${DialogueEngine.identity(w,p)} · ${when{model.loaded->"本地 AI";model.loading->"本地模型加载中";model.exists&&vm.models.autoLoadOnChat->"发送时自动加载本地 AI";else->"规则模板"}}",style=MaterialTheme.typography.labelSmall)
+   Text("${p.role} · ${DialogueEngine.identity(w,p)} · ${when{model.loaded->"本地 AI";model.loading->"本地模型加载中";model.exists&&vm.models.autoLoadOnChat->"发送时自动加载本地 AI";else->"规则模板"}}",style=MaterialTheme.typography.labelSmall,modifier=Modifier.testTag("character-model-status"))
    Text("信任${p.trust} / ${if(DialogueEngine.foreign(w,p)!=null)"履约意愿"else"忠诚"}${p.loyalty} / 怀疑${p.suspicion}",style=MaterialTheme.typography.labelSmall)
    HorizontalDivider()
    LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=list,verticalArrangement=Arrangement.spacedBy(10.dp)){

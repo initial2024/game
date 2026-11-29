@@ -128,14 +128,23 @@ class MapWebController(private val web:WebView,private val editor:Boolean,privat
   if(!destroyed){destroyed=true;loaded=false;pageLoaded=false;snapshot=null;dispatcher.reset();requestToken++;ui.removeCallbacksAndMessages(null);layoutListener?.let{web.removeOnLayoutChangeListener(it)};layoutListener=null}
   if(nativeDestroyed)return
   if(rendererGone){disposeNative(true);return}
-  // Compose disposal may happen while the native view is still attached. Defer destruction
-  // until the current UI/layout transaction ends; never destroy an attached WebView.
-  ui.post{disposeNative(false)}
+  // AndroidView owns its parent/holder. Never manually remove a live view during normal release.
+  // onRelease marks callbacks dead; destroy only after the native view has detached.
+  ui.post{
+   if(!web.isAttachedToWindow)disposeNative(false)
+   else web.addOnAttachStateChangeListener(object:android.view.View.OnAttachStateChangeListener{
+    override fun onViewAttachedToWindow(v:android.view.View){}
+    override fun onViewDetachedFromWindow(v:android.view.View){
+     v.removeOnAttachStateChangeListener(this)
+     ui.post{if(!web.isAttachedToWindow)disposeNative(false)}
+    }
+   })
+  }
  }
  private fun disposeNative(rendererGone:Boolean){
   if(nativeDestroyed)return
   nativeDestroyed=true;ui.removeCallbacksAndMessages(null)
-  (web.parent as? android.view.ViewGroup)?.removeView(web)
+  if(rendererGone)(web.parent as? android.view.ViewGroup)?.removeView(web)
   if(!rendererGone){web.stopLoading();if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))WebViewCompat.removeWebMessageListener(web,"ChronicleHost");web.webChromeClient=null}
   web.destroy()
  }
@@ -261,9 +270,14 @@ private fun denied()=WebResourceResponse("text/plain","UTF-8",403,"Blocked",mapO
      }else if(picked.type=="place-select"&&MapOrders.target(currentWorld,picked.type,picked.placeId).polity=="nation"&&MunicipalEngine.all(currentWorld).any {t->t.id==picked.placeId&&t.rank in listOf("府城","县城")}){gameVm.openCity(picked.placeId);selection=null}else selection=picked
     }.onFailure {android.util.Log.w("ChronicleMap","Selection validation failed",it);error=it.message?:"已拒绝无效地图选择。"}},{isImport->if(isImport)import.launch(arrayOf("application/json","text/plain"))else controller?.export {text->exportData=text;export.launch("chronicle-map.json")}})
     owned=c;controller=c;activity?.mapController=c;MapWebController.created();web
-   },modifier=Modifier.weight(1f).fillMaxWidth().testTag("world-map-web"),update={owned?.update(world,slot)})
+   },modifier=Modifier.weight(1f).fillMaxWidth().testTag("world-map-web"),onReset=null,onRelease={
+    val c=owned
+    if(c!=null){c.destroy();MapWebController.released()}
+    if(activity?.mapController===c)activity?.mapController=null
+    if(controller===c)controller=null
+    owned=null
+   },update={owned?.update(world,slot)})
    DisposableEffect(owned,lifecycle){val c=owned;val observer=LifecycleEventObserver {_,event->if(event==Lifecycle.Event.ON_STOP)c?.pause()else if(event==Lifecycle.Event.ON_START)c?.resume()};lifecycle.addObserver(observer);onDispose {lifecycle.removeObserver(observer)}}
-   DisposableEffect(Unit){onDispose {owned?.destroy();if(owned!=null)MapWebController.released();if(activity?.mapController===owned)activity?.mapController=null;if(controller===owned)controller=null}}
   }
  }
  pendingImport?.let {data->AlertDialog(onDismissRequest={pendingImport=null},title={Text("导入地图沙盘？")},text={Text("场景 ${data.id} 将导入沙盘；若同ID已存在，会替换该沙盘槽位。游戏存档不受影响。")},confirmButton={TextButton(onClick={controller?.importPreview(data);pendingImport=null}){Text("导入沙盘")}},dismissButton={TextButton(onClick={pendingImport=null}){Text("取消")}})}

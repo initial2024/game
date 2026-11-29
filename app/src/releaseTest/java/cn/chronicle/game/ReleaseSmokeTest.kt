@@ -177,7 +177,7 @@ class ReleaseSmokeTest {
   val root=File(ctx.filesDir,"models").apply {mkdirs()};val local=File(root,"active.gguf");external.copyTo(local,true)
   val digest=MessageDigest.getInstance("SHA-256");local.inputStream().use {i->val buffer=ByteArray(65536);while(true){val n=i.read(buffer);if(n<0)break;digest.update(buffer,0,n)}}
   val sha=digest.digest().joinToString(""){"%02x".format(it)};assertEquals("74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",sha)
-  ctx.getSharedPreferences("inference",0).edit().putString("sha",sha).putInt("threads",2).putInt("context",512).commit()
+  ctx.getSharedPreferences("inference",0).edit().putString("sha",sha).putBoolean("auto-load-chat",true).putInt("threads",2).putInt("context",512).commit()
 
   waitForWelcome()
   click("开启纪年");click("地区剧本");click("建立国家");until {world().getJSONObject("chronicle").getBoolean("enabled")}
@@ -206,7 +206,10 @@ class ReleaseSmokeTest {
   until {js("!!document.querySelector('#panel button.listing[title=\"county-jingji-01\"]')")=="true"}
   js("document.querySelector('#panel button.listing[title=\"county-jingji-01\"]').click();true")
   click("官员");click("与地方官交谈")
-  assertTrue("Model must start unloaded and be offered on send",device.wait(Until.hasObject(By.textContains("发送时自动加载本地 AI")),10000))
+  until(20000,"character-model-auto-load-status"){
+   val node=device.findObject(By.res("character-model-status"))
+   node?.text?.contains("发送时自动加载本地 AI")==true
+  }
   enterEditText("release-character-chat-input","你近来是否安好","发送对话");click("发送对话")
   until(210000){device.hasObject(By.textContains("本地模型回复 ·"))}
   screenshot("release-real-county-chat")
