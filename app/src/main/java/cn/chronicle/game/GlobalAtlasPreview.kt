@@ -16,6 +16,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -50,6 +55,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var home by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
  var tab by remember(atlas){mutableStateOf("国家")}
  val camera=remember(atlas){mutableStateOf(AtlasCamera(.0001))}
+ var mapSize by remember(atlas){mutableStateOf(IntSize.Zero)}
+ fun zoomMap(factor:Double){if(mapSize.width>0&&mapSize.height>0){val viewport=AtlasViewport(mapSize.width.toDouble(),mapSize.height.toDouble());camera.value=viewport.move(camera.value,viewport.width/2,viewport.height/2,0.0,0.0,factor)}}
  var nearby by remember(hash){mutableStateOf(true)}
  var focusRevision by remember(hash){mutableStateOf(0)}
  var showCities by remember(atlas){mutableStateOf(true)}
@@ -101,14 +108,22 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
     OutlinedButton(onClick={movingUnit=null;select(AtlasSelection("country",c.home))},enabled=!saving,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("本国政务",maxLines=1)}
     OutlinedButton(onClick={playing=false;showWar=true},enabled=!saving,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("战事 · ${c.wars.size}",maxLines=1)}
-    Button(onClick={playing=false;showControls=true},enabled=!saving,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("纪年菜单",maxLines=1)}
+    Button(onClick={playing=false;showControls=true},enabled=!saving,modifier=Modifier.weight(1f).testTag("global-atlas-menu"),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("纪年菜单",maxLines=1)}
    }
   }?:Text("点选国家开始 · ${atlas.countries.size}国 · ${atlas.regions.size}区域 · 架空初始国情",style=MaterialTheme.typography.bodySmall)
   if(nearby&&focusCountry.isNotEmpty())Text(if(focusBounds!=null)"周边视图 · "+countryName(focusCountry)else "该国暂无领地；可切换全球或选择其他国家",style=MaterialTheme.typography.labelSmall)
   if(failure.isNotBlank())Text(failure,modifier=Modifier.testTag("global-atlas-error"),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,maxLines=2)
   if(movingUnit!=null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("点本国安排分段行军 · 点外国预览争夺",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium);TextButton(onClick={movingUnit=null;moveRegion=null}){Text("取消调防")}}
-  Box(Modifier.weight(1f).fillMaxWidth()){
+  Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.medium).onSizeChanged{mapSize=it}){
    AtlasMapSurface(atlas,regionOwner,home,selected,showCities,showUnitMarkers,campaign?.wars?.map{it.target}?.toSet().orEmpty(),campaign?.units.orEmpty(),camera,::select,Modifier.fillMaxSize(),campaign,layer,showNames,movingUnit,focusBounds,if(nearby)focusCountry else "",focusRevision)
+   Surface(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(8.dp),color=Color(0xE921323B),shape=MaterialTheme.shapes.medium){
+    Column(horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally){
+     Text("北 ↑",color=Color.White,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(top=5.dp))
+     TextButton(onClick={zoomMap(1.35)},modifier=Modifier.size(48.dp).testTag("global-atlas-zoom-in").semantics{contentDescription="放大地图"},contentPadding=PaddingValues(0.dp)){Text("＋",color=Color.White,style=MaterialTheme.typography.titleLarge)}
+     HorizontalDivider(Modifier.width(30.dp),color=Color.White.copy(alpha=.2f))
+     TextButton(onClick={zoomMap(1.0/1.35)},modifier=Modifier.size(48.dp).testTag("global-atlas-zoom-out").semantics{contentDescription="缩小地图"},contentPadding=PaddingValues(0.dp)){Text("−",color=Color.White,style=MaterialTheme.typography.titleLarge)}
+    }
+   }
    Surface(Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(6.dp),color=Color(0xD921323B),shape=MaterialTheme.shapes.small){
     Text(when(layer){"外交"->"本国 青 · 敌对 红 · 友好 绿";"发展"->"颜色越亮 · 城市平均发展越高";"资源"->"架空资源：绿 农业 · 褐 矿业 · 蓝 商贸 · 越亮开发越高";else->"本国 青 · 选中 金 · 战区 红 · 驻地 圆点"},color=Color.White,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(6.dp))
    }
@@ -118,7 +133,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    FilterChip(!nearby,{nearby=false;camera.value=AtlasCamera(.0001)},label={Text("全球")})
    TextButton(onClick={playing=false;showNeighbors=true},enabled=focusCountry.isNotEmpty()){Text("邻国 · ${neighbors.size}")}
    TextButton(onClick={if(nearby&&focusBounds!=null)focusRevision++ else camera.value=AtlasCamera(.0001)}){Text("复位")}
-   TextButton(onClick={playing=false;showMapOptions=true}){Text("图层与显示")}
+   TextButton(onClick={playing=false;showMapOptions=true},modifier=Modifier.testTag("global-atlas-display")){Text("图层与显示")}
   }
   Text(if(saving)"正在保存地图进度…"else campaign?.notes?.lastOrNull()?.take(90)?:("双指缩放、拖动 · 点疆域或城市 · "+if(atlas.countryLevel)"国家级地图"else"独立区域地图"),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
  }

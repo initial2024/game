@@ -4,6 +4,11 @@ classes="$1"
 report_dir="$2"
 mkdir -p "$report_dir"
 adb shell getprop ro.build.version.release > "$report_dir/device.txt"
+adb shell getprop ro.build.fingerprint >> "$report_dir/device.txt"
+adb shell dumpsys webviewupdate > "$report_dir/webview-provider.txt" || true
+# Capture an isolated crash log for each instrumentation invocation.
+adb shell am force-stop cn.chronicle.shanhe
+adb logcat -b crash -c || true
 adb shell wm size >> "$report_dir/device.txt"
 adb shell wm density >> "$report_dir/device.txt"
 adb shell cat /proc/meminfo >> "$report_dir/device.txt"
@@ -23,9 +28,10 @@ set +e
 adb shell am instrument -w -e ci_emulator true -e class "$classes" cn.chronicle.shanhe.test/androidx.test.runner.AndroidJUnitRunner | tee "$report_dir/instrumentation.txt"
 runner_status=${PIPESTATUS[0]}
 set -e
-if [[ "$classes" == *CharacterFeatureTest* || "$classes" == *ScreenTest* || "$classes" == *MapIntegrationTest* || "$classes" == *MapRestartTest* || "$classes" == *ReleaseSmokeTest* || "$classes" == *ReleaseRestoreTest* ]]; then
+if [[ "$classes" == *CharacterFeatureTest* || "$classes" == *GlobalCampaignDeviceTest* || "$classes" == *ScreenTest* || "$classes" == *MapIntegrationTest* || "$classes" == *MapRestartTest* || "$classes" == *ReleaseSmokeTest* || "$classes" == *ReleaseRestoreTest* ]]; then
   adb pull /sdcard/Pictures/ChronicleCI "$report_dir/screenshots" || true
 fi
+if [[ "$classes" == *GlobalCampaignDeviceTest* ]]; then adb pull /sdcard/Android/data/cn.chronicle.shanhe/files/ui-verification "$report_dir/ui-verification" || true; fi
 if [[ "$classes" == *ReleaseSmokeTest* ]]; then adb pull /sdcard/Android/data/cn.chronicle.shanhe/files/release-failure.xml "$report_dir/release-failure.xml" || true; fi
 adb logcat -d -b crash > "$report_dir/crash.log" || true
 adb logcat -d -s AndroidRuntime:E libc:F DEBUG:F > "$report_dir/runtime-errors.log" || true

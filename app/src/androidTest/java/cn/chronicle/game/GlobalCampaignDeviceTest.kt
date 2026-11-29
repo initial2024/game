@@ -1,6 +1,8 @@
 package cn.chronicle.game
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.asAndroidBitmap
+import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -43,6 +45,16 @@ class GlobalCampaignDeviceTest {
    assertTrue(runCatching{normal.save(atlas,hash,fantasy)}.isFailure)
    compose.setContent {MaterialTheme{GlobalAtlasPreview(atlas,hash,c,false,{next->withContext(Dispatchers.IO){normal.save(atlas,hash,next)}},{error("No model installed")},{_,_->error("No model installed")},{})}}
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
+   compose.onNodeWithTag("global-atlas-zoom-in").assertIsDisplayed().performClick()
+   compose.onNodeWithTag("global-atlas-zoom-out").performClick()
+   val pictures=File(ctx.getExternalFilesDir(null)?:error("Screenshot directory unavailable"),"ui-verification").apply{mkdirs()}
+   File(pictures,"global-atlas-redesign.png").outputStream().use{check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it))}
+   compose.onNodeWithTag("global-atlas-menu").assertIsDisplayed().performClick()
+   compose.onNodeWithText("治国与人物").assertIsDisplayed()
+   compose.onNodeWithText("关闭").performClick()
+   compose.onNodeWithTag("global-atlas-display").performScrollTo().performClick()
+   compose.onNodeWithText("地图显示").assertIsDisplayed()
+   compose.onNodeWithText("完成").performClick()
    compose.onNodeWithTag("global-atlas-search").performClick()
    compose.onNodeWithText("地图检索").assertIsDisplayed()
    compose.onNodeWithText("关闭").performClick()
