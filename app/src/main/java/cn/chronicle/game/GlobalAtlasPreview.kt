@@ -35,7 +35,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable internal fun GlobalAtlasPreview(atlas:GlobalAtlas,hash:String,initial:GlobalCampaign?,powerFantasy:Boolean=false,persist:suspend (GlobalCampaign)->Unit,localNarrate:suspend (String)->String,localChat:suspend (GlobalRoleCard,String)->String,onImportMap:(()->Unit)?=null,mapLoading:Boolean=false,mapError:String="",preset:BuiltinAtlasPreset?=null,modelSettings:(@Composable ()->Unit)?=null,onClose:()->Unit){
  val scope=rememberCoroutineScope();var campaign by remember(hash){mutableStateOf(initial)};var saving by remember(hash){mutableStateOf(false)};var failure by remember(hash){mutableStateOf("")}
- var personName by remember(hash){mutableStateOf("无名君主")};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf("30")};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)};var attackUnits by remember(hash){mutableStateOf<Set<Int>>(emptySet())}
+ var personName by remember(hash){mutableStateOf(GlobalAppointments.name(kotlin.random.Random.nextLong()))};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf(kotlin.random.Random.nextInt(18,66).toString())};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)};var attackUnits by remember(hash){mutableStateOf<Set<Int>>(emptySet())}
  var era by remember(hash){mutableStateOf(initial?.era?:preset?.era?:"架空")};var year by remember(hash){mutableStateOf((initial?.year?:preset?.year?:1000).toString())};var newName by remember(hash){mutableStateOf("")}
  var showNeighbors by remember(hash){mutableStateOf(false)}
  var showControls by remember(hash){mutableStateOf(false)}
@@ -43,7 +43,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var showConstruction by remember(hash){mutableStateOf(false)}
  var showGuide by remember(hash){mutableStateOf(false)}
  var appointFirst by remember(hash){mutableStateOf(false)}
- var randomSeed by remember(hash){mutableStateOf<Long?>(null)}
+ var randomSeed by remember(hash){mutableStateOf<Long?>(kotlin.random.Random.nextLong())}
  var showImportMap by remember(hash){mutableStateOf(false)}
  var showSetup by remember(hash){mutableStateOf(false)}
  var showSettings by remember(hash){mutableStateOf(false)}
@@ -75,8 +75,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var showNames by remember(atlas){mutableStateOf(true)}
  var showSearch by remember(atlas){mutableStateOf(false)}
  var movingUnit by remember(hash){mutableStateOf<Int?>(null)}
+ var pickingStation by remember(hash){mutableStateOf(false)}
+ var station by remember(hash){mutableStateOf("")}
+ var unitName by remember(hash){mutableStateOf("镇远营")}
+ var stationSearch by remember(hash){mutableStateOf("")}
  var moveRegion by remember(hash){mutableStateOf<String?>(null)}
- BackHandler {if(!saving&&!mapLoading){playing=false;when{showImportMap->showImportMap=false;showSetup->showSetup=false;showSettings->showSettings=false;showControls->showControls=false;showGuide->showGuide=false;showConstruction->{showConstruction=false;manageTarget=null;appointFirst=false};showMapOptions->showMapOptions=false;showEvents->showEvents=false;showMarket->showMarket=false;showNeighbors->showNeighbors=false;showOverview->showOverview=false;showHistory->showHistory=false;moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ BackHandler {if(!saving&&!mapLoading){playing=false;when{showImportMap->showImportMap=false;showSetup->showSetup=false;showSettings->showSettings=false;showControls->showControls=false;showGuide->showGuide=false;showConstruction->{showConstruction=false;manageTarget=null;appointFirst=false};showMapOptions->showMapOptions=false;showEvents->showEvents=false;showMarket->showMarket=false;showNeighbors->showNeighbors=false;showOverview->showOverview=false;showHistory->showHistory=false;pickingStation->{pickingStation=false;showUnits=true;failure=""};moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
@@ -91,12 +95,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  fun select(s:AtlasSelection){
   playing=false
   val unit=movingUnit;val game=campaign
+  if(pickingStation&&game!=null){
+   val target=GlobalStationPicker.region(atlas,game,s)
+   if(target==null){failure="请选择本国和平地区或其城市";return}
+   station=target;pickingStation=false;showUnits=true;failure="";return
+  }
   if(unit!=null&&game!=null){val target=if(s.kind=="region")s.id else if(s.kind=="city")cities[s.id]?.regionId else null
    if(target!=null&&regionOwner[target]==game.home&&game.units.any{it.id==unit&&it.owner==game.home&&it.region!=target}){if(GlobalMarchEngine.locked(game,unit))failure="该编制已受命"else if(GlobalMarchEngine.route(atlas,game,unit,target,borders).isEmpty())failure="没有连续的本国陆地通路"else{moveRegion=target;failure=""}}else if(target!=null&&regionOwner[target]!=game.home){val reason=GlobalWarEngine.problem(atlas,game,target,borders)?:GlobalWarEngine.unitProblem(atlas,game,target,unit,borders);if(reason==null){attackUnits=setOf(unit);confirmWar=target;movingUnit=null;failure=""}else failure=reason}else failure="请选择另一处本国驻地或相邻外国领地";return}
   picked=s;val id=owner(s).orEmpty();if(id!=selected){selected=id;if(nearby)focusRevision++}
  }
  fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
- val dialogOpen=mapLoading||showGuide||showConstruction||showImportMap||showSetup||showSettings||showControls||showMapOptions||showEvents||showMarket||showNeighbors||showOverview||showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
+ val dialogOpen=mapLoading||pickingStation||showGuide||showConstruction||showImportMap||showSetup||showSettings||showControls||showMapOptions||showEvents||showMarket||showNeighbors||showOverview||showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
  LaunchedEffect(dialogOpen){if(dialogOpen)playing=false}
  LaunchedEffect(hash,playing,speed,dialogOpen){if(playing)while(isActive){delay(1800L/speed);val current=campaign;if(current==null||current.year>=9999){playing=false;break};if(!saving&&!dialogOpen&&playing)change(auto=true){GlobalCampaignEngine.advanceMonth(atlas,current)}}}
  val regionCounts=remember(regionOwner){regionOwner.values.groupingBy{it}.eachCount()}
@@ -127,6 +136,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   if(mapLoading)LinearProgressIndicator(Modifier.fillMaxWidth())
   if(mapError.isNotBlank())Text(mapError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
   if(failure.isNotBlank())Text(failure,modifier=Modifier.testTag("global-atlas-error"),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,maxLines=2)
+  if(pickingStation)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("地图选址：点击本国地区或城市",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium);TextButton(onClick={pickingStation=false;showUnits=true;failure=""}){Text("取消选址")}}
   if(movingUnit!=null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("点本国安排分段行军 · 点外国预览争夺",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium);TextButton(onClick={movingUnit=null;moveRegion=null}){Text("取消调防")}}
   Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.medium).onSizeChanged{mapSize=it}){
    AtlasMapSurface(atlas,regionOwner,home,selected,showCities,showUnitMarkers,campaign?.wars?.map{it.target}?.toSet().orEmpty(),campaign?.units.orEmpty(),camera,::select,Modifier.fillMaxSize(),campaign,layer,showNames,movingUnit,focusBounds,if(nearby)focusCountry else "",focusRevision)
@@ -256,6 +266,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
      Text(if(m==null)"空缺"else"${m.name} · 能力${m.ability} · 忠诚${m.loyalty} · 派系${m.faction}")
      var name by remember(office){mutableStateOf("")}
      OutlinedTextField(name,{name=it.take(32)},label={Text("候任官员姓名")},singleLine=true)
+      TextButton(onClick={name=GlobalAppointments.name(kotlin.random.Random.nextLong())},enabled=!saving){Text("随机官员姓名")}
      OutlinedButton(onClick={change{GlobalCivicEngine.appoint(game,office,name.trim())}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&civic.changed[office]!=game.year&&n.treasury>=10&&GlobalLifeEngine.nameValid(name.trim())){Text("任命／更换 · 10")}
      if(m!=null)TextButton(onClick={change{GlobalCivicEngine.remove(game,office)}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&civic.changed[office]!=game.year){Text("免职")}
     }
@@ -287,19 +298,21 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  if(showUnits)campaign?.let{game->
   val n=game.countries.getValue(game.home)
   val domestic=atlas.regions.filter{regionOwner[it.id]==game.home}
-  var unitName by remember(hash){mutableStateOf("")}
-  var station by remember(hash){mutableStateOf("")}
-  var search by remember(hash){mutableStateOf("")}
+  
+  
+  
   AlertDialog(onDismissRequest={if(!saving)showUnits=false},title={Text("军政 · 虚构编制")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    val ownUnits=game.units.filter{it.owner==game.home}
    ChronicleStatGrid(listOf("本国编制" to "${ownUnits.size}/20","行军中" to game.marches.count{m->ownUnits.any{it.id==m.unitId}}.toString()))
    Text("战备≥30可参战；参战编制锁定至战线结算。",style=MaterialTheme.typography.bodySmall)
    ChronicleSection("新建编制",initiallyOpen=ownUnits.isEmpty()){
-   OutlinedTextField(search,{search=it.take(80)},label={Text("查找本国驻地")},singleLine=true)
-   domestic.filter{it.sourceName.contains(search,true)||it.id.contains(search,true)}.take(6).forEach{r->FilterChip(station==r.id,{station=r.id},label={Text(r.sourceName.ifBlank{r.id})})}
-   Text("所选驻地：${regions[station]?.sourceName?:station.ifBlank{"未选择"}}")
+   OutlinedButton(onClick={pickingStation=true;showUnits=false;picked=null;movingUnit=null;selected=game.home;nearby=true;focusRevision++;failure=""},enabled=!saving&&GlobalLifeEngine.canGovern(game),modifier=Modifier.fillMaxWidth().testTag("global-pick-station")){Text("在地图上选择驻地")}
+    OutlinedTextField(stationSearch,{stationSearch=it.take(80)},label={Text("查找本国驻地")},singleLine=true)
+   domestic.filter{it.sourceName.contains(stationSearch,true)||it.id.contains(stationSearch,true)}.take(6).forEach{r->FilterChip(station==r.id,{station=r.id},label={Text(r.sourceName.ifBlank{r.id})})}
+   Text("所选驻地：${regions[station]?.sourceName?:station.ifBlank{"未选择"}}",modifier=Modifier.testTag("global-station-selected"))
    OutlinedTextField(unitName,{unitName=it.take(32)},label={Text("编制名称")},singleLine=true)
-   Button(onClick={change{GlobalUnitEngine.create(atlas,game,station,unitName.trim())}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[station]==game.home&&GlobalLifeEngine.nameValid(unitName.trim())&&game.units.count{it.owner==game.home}<20&&(GlobalCampaignEngine.perk(game,"FREE_BUILD")||n.treasury>=GlobalUnitEngine.cost)){Text("建立编制")}
+    TextButton(onClick={unitName=listOf("镇远","安疆","威武","定远","长风","护国","青云","靖边").random()+(if(game.era in listOf("近代","现代"))"旅"else"营")},enabled=!saving){Text("随机编制名称")}
+   Button(onClick={change{GlobalUnitEngine.create(atlas,game,station,unitName.trim())}},enabled=!saving&&GlobalLifeEngine.canGovern(game)&&regionOwner[station]==game.home&&!GlobalConstruction.blocked(game,station)&&GlobalLifeEngine.nameValid(unitName.trim())&&game.units.count{it.owner==game.home}<20&&(GlobalCampaignEngine.perk(game,"FREE_BUILD")||n.treasury>=GlobalUnitEngine.cost)){Text("建立编制")}
    }
    ownUnits.forEach{unit->
     ChronicleSection(unit.name,initiallyOpen=false){
@@ -518,6 +531,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
         OutlinedButton(onClick={change{GlobalCampaignEngine.maxCities(atlas,game)}},enabled=!saving&&GlobalCampaignEngine.perk(game,"MAX_CITIES")){Text("本国城市全部满级")}
        }
        OutlinedTextField(newName,{newName=it.take(50)},label={Text("剧本国名")},singleLine=true)
+       TextButton(onClick={newName=listOf("景","宁","安","元","昭","永","承","兴").random()+listOf("和","明","川","远","平","华","宁","安").random()+"国"},enabled=!saving){Text("随机国名")}
        TextButton(onClick={change{GlobalCampaignEngine.renameHome(game,newName)}},enabled=!saving&&newName.isNotBlank()){Text("更改国名")}
       }else if(c!=null){
        val level=game.cities.getValue(c.id).development
@@ -570,6 +584,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable private fun GlobalPersonFields(name:String,onName:(String)->Unit,role:String,onRole:(String)->Unit,age:String,onAge:(String)->Unit){
  OutlinedTextField(name,{onName(it.take(32))},label={Text("人物姓名（架空）")},singleLine=true,modifier=Modifier.fillMaxWidth())
+ TextButton(onClick={onName(GlobalAppointments.name(kotlin.random.Random.nextLong()))}){Text("随机姓名")}
+ TextButton(onClick={onAge(kotlin.random.Random.nextInt(18,66).toString())}){Text("随机年龄")}
  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){GlobalLifeEngine.roles.forEach{r->FilterChip(role==r,{onRole(r)},label={Text(r)})}}
  OutlinedTextField(age,{onAge(it.filter(Char::isDigit).take(2))},label={Text("开局年龄（18–65）")},singleLine=true,modifier=Modifier.fillMaxWidth())
  Text(if(role=="君主")"拥有本国政务权限"else"非君主身份仅可经营个人行动，不可直接下达国家命令",style=MaterialTheme.typography.bodySmall)
@@ -584,6 +600,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  Text("配偶："+(spouse?.spouse?:"未婚"))
  if(spouse!=null){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("子嗣自主发展",Modifier.weight(1f));Switch(checked=p.id in c.autonomousFamilies,onCheckedChange=autonomy,enabled=!saving)};Text("自主学习、成年职业与独立积蓄；不自动扣除玩家私产。",style=MaterialTheme.typography.bodySmall)}
  OutlinedTextField(name,{name=it.take(32)},label={Text(if(spouse==null)"虚构配偶姓名"else"子嗣姓名")},singleLine=true,modifier=Modifier.fillMaxWidth())
+ TextButton(onClick={name=GlobalAppointments.name(kotlin.random.Random.nextLong())},enabled=!saving){Text("随机姓名")}
  if(spouse==null)OutlinedButton(onClick={marry(name.trim())},enabled=!saving&&GlobalLifeEngine.nameValid(name.trim())&&p.wealth>=5&&p.yearlyActions<3){Text("建立家庭 · 5私产")}
  else OutlinedButton(onClick={child(name.trim())},enabled=!saving&&GlobalLifeEngine.nameValid(name.trim())&&p.yearlyActions<3&&p.wealth>=10&&p.age<=65&&spouse.year<c.year&&c.children.none{it.parent==p.id&&it.birthYear==c.year}&&c.children.count{it.parent==p.id}<6){Text("登记新生子嗣 · 10私产")}
  c.children.filter{it.parent==p.id}.forEach{k->
@@ -603,6 +620,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  HorizontalDivider();Text("人物交游",style=MaterialTheme.typography.titleSmall)
  Text("关系属于当前人物；不会自动转交后代。三年未交流后逐年减弱。")
  OutlinedTextField(name,{name=it.take(32)},label={Text("新友姓名")},singleLine=true,modifier=Modifier.fillMaxWidth())
+ TextButton(onClick={name=GlobalAppointments.name(kotlin.random.Random.nextLong());profession=GlobalSocialEngine.professions.random()},enabled=!saving){Text("随机生成交游人物")}
  Row(Modifier.horizontalScroll(rememberScrollState())){GlobalSocialEngine.professions.forEach{k->FilterChip(profession==k,{profession=k},label={Text(k)})}}
  OutlinedButton(onClick={meet(name.trim(),profession)},enabled=!saving&&p.wealth>=2&&p.yearlyActions<3&&GlobalLifeEngine.nameValid(name.trim())&&contacts.size<20&&contacts.none{it.name==name.trim()}){Text("结识 · 2私产")}
  contacts.forEach{k->Text("${k.name} · ${k.profession} · 关系${k.affinity}");TextButton(onClick={converse(k.id)},enabled=!saving&&p.wealth>=2&&p.yearlyActions<3&&k.lastYear<c.year&&k.affinity<100){Text("交流 · 2私产")}}
