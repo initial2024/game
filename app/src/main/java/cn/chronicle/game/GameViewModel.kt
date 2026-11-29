@@ -162,19 +162,41 @@ class GameViewModel(app:Application):AndroidViewModel(app) {
  fun openChat(id:Int){
   cancelAi();val request=chatOpenEpoch.incrementAndGet()
   viewTask {
-  if(request!=chatOpenEpoch.get())return@viewTask
-  val w=mutable.value.world?:error("请先新建游戏");require(w.people.any {it.id==id})
-  models.refreshInstalled()
-  chatMutable.value=ChatState(id,store.dialogues(mutable.value.slot,id,100),note=DialogueEngine.access(w,id)?:"对话仅供交流；实际政策须通过行动确认。")
- }}
+   if(request!=chatOpenEpoch.get())return@viewTask
+   val slot=mutable.value.slot
+   val w=mutable.value.world?:error("请先新建游戏");require(w.people.any {it.id==id})
+   val records=store.dialogues(slot,id,100)
+   val next=ChatState(id,records,note=DialogueEngine.access(w,id)?:"对话仅供交流；实际政策须通过行动确认。")
+   publishChat(request,slot,next)
+  }
+ }
  fun openFamilyChat(family:Int){
   cancelAi();val request=chatOpenEpoch.incrementAndGet()
   viewTask {
-  if(request!=chatOpenEpoch.get())return@viewTask
-  var w=mutable.value.world?:error("请先新建游戏")
-  if(family !in w.familyPeople){val out=RealtimeEngine.submit(w,Command("FAMILY_CONTACT",target=family.toString()),w.revision);store.commit(mutable.value.slot,w.revision,out);w=out.world;mutable.update {it.copy(world=out.world)}}
-  val id=w.familyPeople.getValue(family);models.refreshInstalled();chatMutable.value=ChatState(id,store.dialogues(mutable.value.slot,id,100),note=DialogueEngine.access(w,id)?:"家族交流免费；关系按规则结算，宫廷和备孕安排须单独确认。")
- }}
+   if(request!=chatOpenEpoch.get())return@viewTask
+   val slot=mutable.value.slot
+   var w=mutable.value.world?:error("请先新建游戏")
+   if(family !in w.familyPeople){
+    val out=RealtimeEngine.submit(w,Command("FAMILY_CONTACT",target=family.toString()),w.revision)
+    store.commit(slot,w.revision,out);w=out.world
+    // The durable transaction must remain visible even if the dialogue was dismissed.
+    withContext(Dispatchers.Main.immediate){
+     if(mutable.value.slot==slot)mutable.update{it.copy(world=out.world)}
+    }
+   }
+   if(request!=chatOpenEpoch.get())return@viewTask
+   val id=w.familyPeople.getValue(family)
+   val records=store.dialogues(slot,id,100)
+   val next=ChatState(id,records,note=DialogueEngine.access(w,id)?:"家族交流免费；关系按规则结算，宫廷和备孕安排须单独确认。")
+   publishChat(request,slot,next)
+  }
+ }
+ private suspend fun publishChat(request:Long,slot:Int,next:ChatState)=withContext(Dispatchers.Main.immediate){
+  if(request==chatOpenEpoch.get()&&mutable.value.slot==slot){
+   models.refreshInstalled()
+   chatMutable.value=next
+  }
+ }
  fun closeChat(){chatOpenEpoch.incrementAndGet();cancelAi();chatMutable.value=ChatState()}
  fun sendChat(text:String,approach:String,auxiliary:AuxiliaryRequest?=null){
   if(chatMutable.value.working||mutable.value.busy||text.isBlank())return
@@ -229,7 +251,13 @@ class GameViewModel(app:Application):AndroidViewModel(app) {
  fun cancelAi() {generationEpoch.incrementAndGet();chatEpoch++;models.cancel();generation?.cancel();chatJob?.cancel();chatMutable.value=chatMutable.value.copy(working=false,partial="");mutable.update {currentUi->currentUi.copy(generating=false)}}
  private fun viewTask(block:suspend ()->Unit){
   val slot=mutable.value.slot
-  viewModelScope.launch(Dispatchers.IO){lock.withLock {if(mutable.value.slot!=slot)return@withLock;try{block()}catch(e:Exception){message(e.message?:"人物档案无法打开")}}}
+  viewModelScope.launch(Dispatchers.IO){
+    lock.withLock {
+     if(mutable.value.slot!=slot)return@withLock
+     try{block()}catch(e:CancellationException){throw e}
+     catch(e:Exception){withContext(Dispatchers.Main.immediate){if(mutable.value.slot==slot)message(e.message?:"人物档案无法打开")}}
+    }
+   }
  }
  private fun task(block:suspend ()->Unit) {
   if(mutable.value.busy) return
