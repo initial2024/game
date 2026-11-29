@@ -18,6 +18,16 @@ class GlobalRegionalEconomyTest{
   assertEquals(c,GlobalRegionalEconomy.advanceNpc(atlas,c,setOf("rb","rc")))
   GlobalCampaignEngine.verify(atlas,next,hash)
  }
+ @Test fun npcCanDevelopFromLocalReserveWithoutCreatingMoney(){
+  val c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42).copy(autonomousWorld=true,regionalFunds=mapOf("rb" to GlobalRegionalFund(30),"rc" to GlobalRegionalFund(30)))
+  val next=GlobalRegionalEconomy.advanceNpc(atlas,c,setOf("rc"))
+  assertEquals(mapOf("rb" to 1),next.regionalDevelopment)
+  assertEquals(15L,GlobalRegionalFinance.balance(next,"rb"))
+  assertEquals(30L,GlobalRegionalFinance.balance(next,"rc"))
+  assertEquals(c.countries,next.countries)
+  assertEquals(c,GlobalRegionalEconomy.advanceNpc(atlas,c,setOf("rb","rc")))
+  GlobalCampaignEngine.verify(atlas,next,hash)
+ }
  @Test fun investmentAndAnnualIncomeFollowCurrentOwner(){
   var c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42)
   c=c.copy(countries=c.countries+("a" to c.countries.getValue("a").copy(treasury=5000)))

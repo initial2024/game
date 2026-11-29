@@ -180,7 +180,11 @@ class GlobalCampaignDeviceTest {
   val slot=99095;val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
   try{
    val normal=GlobalAtlasStore(ctx,slot);val power=GlobalAtlasStore(ctx,slot,true)
-   val custom=normal.import(map().inputStream())
+   val bytes=map()
+   val custom=normal.import(bytes.inputStream(),"测试地图.map")
+   assertEquals("测试地图.map",normal.listStored().first{it.hash==custom.hash}.displayName)
+   assertEquals(custom.hash,normal.import(bytes.inputStream(),"另一个名称.map").hash)
+   assertEquals("测试地图.map",normal.listStored().first{it.hash==custom.hash}.displayName)
    val c=GlobalCampaignEngine.create(custom.atlas,custom.hash,"A","古代",1000,42)
    normal.save(custom.atlas,custom.hash,c)
    assertEquals(custom.hash,power.open()!!.hash) // adopt legacy pointer once

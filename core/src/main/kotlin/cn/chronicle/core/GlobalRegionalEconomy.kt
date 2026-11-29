@@ -58,25 +58,30 @@ object GlobalRegionalEconomy {
   if(!c.autonomousWorld||c.year>=9999)return c
   val owners=GlobalCampaignEngine.owners(atlas,c)
   val contested=blockedRegions+c.annualContested+c.wars.map{it.target}
-  val states=c.countries.toMutableMap();val levels=c.regionalDevelopment.toMutableMap()
+  val states=c.countries.toMutableMap();val levels=c.regionalDevelopment.toMutableMap();val funds=c.regionalFunds.toMutableMap()
   val byOwner=owners.entries.groupBy({it.value},{it.key})
   val ids=states.keys.filter{it!=c.home}.sorted()
   if(ids.isEmpty())return c
   val offset=Math.floorMod(c.year,ids.size)
-  var built=0;var spent=0L
+  var built=0;var spent=0L;var localSpent=0L
   for(id in ids.drop(offset)+ids.take(offset)){
    if(built>=4)break
    val n=states.getValue(id)
-   if(n.stability<60||n.treasury<215L||c.wars.any{it.attacker==id||it.defender==id})continue
+   if(id in c.fallenStates||n.stability<60||c.wars.any{it.attacker==id||it.defender==id})continue
    val choice=byOwner[id].orEmpty().asSequence().filter{region->
     val level=levels[region]?:0
-    region !in contested&&level<5&&(region in levels||levels.size<maxDeveloped)&&n.treasury>=200L+15L*(level+1)
+    val fee=15L*(level+1)
+    region !in contested&&level<5&&(region in levels||levels.size<maxDeveloped)&&((funds[region]?.balance?:0L)>=fee||n.treasury>=200L+fee)
    }.minWithOrNull(compareByDescending<String>{profile(c.seed,it).potential}.thenBy{levels[it]?:0}.thenBy{it})?:continue
    val level=(levels[choice]?:0)+1;val fee=15L*level
-   levels[choice]=level;states[id]=n.copy(treasury=n.treasury-fee);built++;spent+=fee
+   levels[choice]=level
+   val fund=funds[choice]
+   if(fund!=null&&fund.balance>=fee){funds[choice]=fund.copy(balance=fund.balance-fee);localSpent+=fee}
+   else states[id]=n.copy(treasury=n.treasury-fee)
+   built++;spent+=fee
   }
   if(built==0)return c
-  return c.copy(countries=states.toMap(),regionalDevelopment=levels.toMap(),notes=(c.notes+"【地方】NPC资源开发${built}项，合计支出$spent。").takeLast(32))
+  return c.copy(countries=states.toMap(),regionalDevelopment=levels.toMap(),regionalFunds=funds.toMap(),notes=(c.notes+"【地方】NPC资源开发${built}项，中央支出${spent-localSpent}，地方支出$localSpent。").takeLast(32))
  }
  fun verify(atlas:GlobalAtlas,c:GlobalCampaign){
   val ids=atlas.regions.map{it.id}.toSet()

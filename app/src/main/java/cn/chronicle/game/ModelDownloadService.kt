@@ -62,8 +62,8 @@ class ModelDownloadService:Service(){
    val root=File(filesDir,"models").apply {mkdirs()};val part=File(root,"qwen.part");val model=File(root,"active.gguf");val prefs=getSharedPreferences("inference",0)
    try{
     val previous=runCatching {SaveJson.decodeFromString<ModelSpec>(prefs.getString("pending-spec",null)?:"")}.getOrNull()
-    if(previous?.sha256!=spec.sha256||previous?.bytes!=spec.bytes||part.length()>spec.bytes)part.delete()
-    prefs.edit().putString("pending",spec.id).putString("pending-spec",SaveJson.encodeToString(spec)).putString("download-source",source).commit()
+    if(previous?.sha256!=spec.sha256||previous?.bytes!=spec.bytes||part.length()>spec.bytes)require(!part.exists()||part.delete()){"无法清除旧模型断点"}
+    require(prefs.edit().putString("pending",spec.id).putString("pending-spec",SaveJson.encodeToString(spec)).putString("download-source",source).commit()){"无法保存下载断点信息"}
     require(root.usableSpace>spec.bytes-(if(part.exists())part.length()else 0)+50L*1048576){"空间不足，需预留完整模型与校验空间"}
     var failure:Throwable?=null;var installed=false
     for(url in ModelTransfer.urls(spec,source)){
@@ -72,13 +72,15 @@ class ModelDownloadService:Service(){
       val host=URL(url).host;var offset=if(part.exists())part.length()else 0L
       if(offset<spec.bytes){
        val connection=URL(url).openConnection() as HttpURLConnection;ModelTransfer.connection=connection;connection.connectTimeout=20000;connection.readTimeout=20000
-       connection.setRequestProperty("Cache-Control","no-cache");if(offset>0)connection.setRequestProperty("Range","bytes=$offset-")
+       connection.setRequestProperty("Cache-Control","no-cache");connection.setRequestProperty("Accept-Encoding","identity");if(offset>0)connection.setRequestProperty("Range","bytes=$offset-")
        try{
-        val code=connection.responseCode;require(code==200||code==206){"$host 返回$code"}
-        if(code==200)offset=0 else require(connection.getHeaderField("Content-Range")?.startsWith("bytes $offset-")==true){"续传范围不匹配"}
+        val code=connection.responseCode
+        val length=connection.getHeaderField("Content-Length")?.let{it.toLongOrNull()?:error("响应长度无效")}?:-1L
+        val range=ModelDownloadRange.validate(code,offset,spec.bytes,connection.getHeaderField("Content-Range"),length,connection.getHeaderField("Content-Encoding"))
+        offset=range.start
         RandomAccessFile(part,"rw").use {out->if(offset==0L)out.setLength(0);out.seek(offset)
          connection.inputStream.use {input->val buffer=ByteArray(65536);var chunks=0
-          while(!ModelTransfer.paused.get()){ensureActive();val n=input.read(buffer);if(n<0)break;offset+=n;require(offset<=spec.bytes){"文件超出清单大小"};out.write(buffer,0,n);if(chunks++%16==0)update("$host · ${offset/1048576}/${spec.bytes/1048576}MiB",progress=offset.toFloat()/spec.bytes)}
+          while(!ModelTransfer.paused.get()){ensureActive();val n=input.read(buffer);if(n<0)break;require(n.toLong()<=range.endExclusive-offset){"响应超出已声明的下载范围"};out.write(buffer,0,n);offset+=n;if(chunks++%16==0)update("$host · ${offset/1048576}/${spec.bytes/1048576}MiB",progress=offset.toFloat()/spec.bytes)}
          };out.fd.sync()
         }
        }finally{connection.disconnect();ModelTransfer.connection=null}

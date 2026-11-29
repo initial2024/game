@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 
 internal data class SavedGlobalAtlas(val atlas:GlobalAtlas,val hash:String,val campaign:GlobalCampaign?,val powerFantasy:Boolean=false,val preset:BuiltinAtlasPreset?=null)
-internal data class StoredAtlasEntry(val hash:String,val preset:BuiltinAtlasPreset?,val hasCampaign:Boolean,val modified:Long)
+internal data class StoredAtlasEntry(val hash:String,val preset:BuiltinAtlasPreset?,val hasCampaign:Boolean,val modified:Long,val displayName:String?=null)
 internal class GlobalAtlasStore(private val context:Context,slot:Int,private val powerFantasy:Boolean=false) {
  private val root=File(context.filesDir,"global-atlas-$slot")
  private val legacyPointer=AtomicFile(File(root,"active"))
@@ -20,10 +20,15 @@ internal class GlobalAtlasStore(private val context:Context,slot:Int,private val
  private fun digest(b:ByteArray)=MessageDigest.getInstance("SHA-256").digest(b).joinToString(""){"%02x".format(it)}
  private fun path(hash:String,suffix:String):File {require(hash.matches(Regex("[0-9a-f]{64}")));return File(root,hash+suffix)}
  private fun write(file:AtomicFile,b:ByteArray){root.mkdirs();val out=file.startWrite();try{out.write(b);file.finishWrite(out)}catch(e:Exception){file.failWrite(out);throw e};require(read(file.openRead(),b.size).contentEquals(b)){"存档写入后校验失败"}}
- fun import(input:InputStream):SavedGlobalAtlas = synchronized(ioLock) {
+ private fun safeName(name:String?)=name?.filterNot{it.isISOControl()||it=='/'||it=='\\'}?.trim()?.take(100)?.takeIf{it.isNotBlank()}
+ private fun readName(hash:String):String?=try{safeName(read(AtomicFile(path(hash,".name")).openRead(),512).toString(Charsets.UTF_8))}catch(_:Exception){null}
+ fun import(input:InputStream,displayName:String?=null):SavedGlobalAtlas = synchronized(ioLock) {
   val bytes=read(input,16*1024*1024);val atlas=GlobalAtlasImport.parse(bytes);val hash=digest(bytes)
   val campaign=readCampaign(atlas,hash)
-  write(AtomicFile(path(hash,".map")),bytes);write(pointer,hash.toByteArray())
+  write(AtomicFile(path(hash,".map")),bytes)
+  // Optional presentation metadata must not affect atlas identity or campaign durability.
+  if(readName(hash)==null)safeName(displayName)?.let{name->runCatching{write(AtomicFile(path(hash,".name")),name.toByteArray(Charsets.UTF_8))}}
+  write(pointer,hash.toByteArray())
   return@synchronized SavedGlobalAtlas(atlas,hash,campaign,powerFantasy,BuiltinGlobalAtlas.identify(context,hash))
  }
  private fun readPointer(file:AtomicFile):String?=try{read(file.openRead(),64).toString(Charsets.UTF_8)}catch(_:java.io.FileNotFoundException){null}
@@ -46,7 +51,7 @@ internal class GlobalAtlasStore(private val context:Context,slot:Int,private val
   val pattern=Regex("([0-9a-f]{64})\\.map(?:\\.bak)?")
   root.listFiles().orEmpty().mapNotNull{f->pattern.matchEntire(f.name)?.groupValues?.get(1)}.distinct().map{hash->
    val map=path(hash,".map");val campaign=path(hash,campaignSuffix)
-   StoredAtlasEntry(hash,BuiltinGlobalAtlas.identify(context,hash),campaign.isFile||File(campaign.path+".bak").isFile,maxOf(map.lastModified(),File(map.path+".bak").lastModified(),campaign.lastModified()))
+   StoredAtlasEntry(hash,BuiltinGlobalAtlas.identify(context,hash),campaign.isFile||File(campaign.path+".bak").isFile,maxOf(map.lastModified(),File(map.path+".bak").lastModified(),campaign.lastModified()),readName(hash))
   }.sortedWith(compareByDescending<StoredAtlasEntry>{it.modified}.thenBy{it.hash})
  }
  fun openBuiltin(preset:BuiltinAtlasPreset=BuiltinAtlasPreset.MODERN):SavedGlobalAtlas=import(BuiltinGlobalAtlas.bytes(context,preset).inputStream())

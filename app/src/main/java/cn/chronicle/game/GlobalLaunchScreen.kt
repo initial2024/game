@@ -38,7 +38,10 @@ import kotlinx.coroutines.*
   catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"读取失败"}finally{busy=false}}
  }
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
-  if(uri!=null)open{context.contentResolver.openInputStream(uri)?.let{store.import(it)}?:error("无法打开文件")}
+  if(uri!=null)open{
+   val name=runCatching{context.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{cursor->if(cursor.moveToFirst())cursor.getString(0)else null}}.getOrNull()
+   context.contentResolver.openInputStream(uri)?.let{store.import(it,name)}?:error("无法打开文件")
+  }
  }
  LaunchedEffect(Unit){if(resume)open{store.open()}}
  val saved=active
@@ -69,7 +72,7 @@ import kotlinx.coroutines.*
    if(custom.isNotEmpty()){
     TextButton(onClick={showStored=!showStored},enabled=!busy,modifier=Modifier.testTag("global-stored-maps")){Text(if(showStored)"收起已导入地图"else"已导入地图（${custom.size}）")}
     if(showStored)custom.forEach{entry->
-     OutlinedButton(onClick={open{store.openStored(entry.hash)}},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-stored-${entry.hash}")){Text("自定义地图 ${entry.hash.take(12)} · "+if(entry.hasCampaign)"继续纪年"else"新开局")}
+     OutlinedButton(onClick={open{store.openStored(entry.hash)}},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-stored-${entry.hash}")){Text((entry.displayName?:"自定义地图")+" · ${entry.hash.take(8)} · "+if(entry.hasCampaign)"继续纪年"else"新开局")}
     }
    }
    if(listError.isNotBlank())Text(listError,color=MaterialTheme.colorScheme.error)
