@@ -7,6 +7,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -31,12 +34,13 @@ private fun townSeedsForUi(w:World,t:Town)=AdministrativeEngine.seeds.firstOrNul
  Row{TextButton(onClick={page--},enabled=page>0){Text("上一页")};Text("${page+1} / ${maxOf(1,(filtered.size+2)/3)}",Modifier.padding(top=12.dp));TextButton(onClick={page++},enabled=(page+1)*3<filtered.size){Text("下一页")}}
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable fun CityDialog(w:World,id:String,close:()->Unit,ask:(Command)->Unit,chat:(Int)->Unit){
  val t=MunicipalEngine.all(w).find {it.id==id}?:return
  var tab by rememberSaveable(id){mutableStateOf("概况")};var category by rememberSaveable(id){mutableStateOf("民生")};var rename by rememberSaveable(id){mutableStateOf(MunicipalEngine.name(w,t))}
  val stats=MunicipalEngine.stats(t)
  Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
-  Surface(Modifier.fillMaxSize()){Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+  Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId=true }){Column(Modifier.fillMaxSize().imePadding().padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
    Row{Column(Modifier.weight(1f)){Text(MunicipalEngine.name(w,t),style=MaterialTheme.typography.headlineSmall);Text("${w.regions[t.region].name}大区 / ${MunicipalEngine.prefectureName(t)} / ${t.rank}",style=MaterialTheme.typography.labelSmall)};TextButton(onClick=close){Text("关闭城邑")}}
    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()){listOf("概况","建筑","官员","兵籍","资源").forEachIndexed {i,s->SegmentedButton(selected=tab==s,onClick={tab=s},shape=SegmentedButtonDefaults.itemShape(i,5)){Text(s)}}}
    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -64,7 +68,7 @@ private fun townSeedsForUi(w:World,t:Town)=AdministrativeEngine.seeds.firstOrNul
      }
      "兵籍"->LocalDefensePanel(w,ask,chat,t.id)
      "资源"->TerrainResourcesPanel(w,t)
-     else->{OutlinedTextField(rename,{rename=it.take(16)},label={Text("城邑新名称")},singleLine=true);TextButton(onClick={ask(Command("CITY_RENAME",region=t.region,target=t.id,objective=rename))}){Text("预览更名 · 5万两")}
+     else->{OutlinedTextField(rename,{rename=it.take(16)},modifier=Modifier.fillMaxWidth().testTag("release-city-rename-input"),label={Text("城邑新名称")},singleLine=true);TextButton(onClick={ask(Command("CITY_RENAME",region=t.region,target=t.id,objective=rename))}){Text("预览更名 · 5万两")}
       val p=MunicipalEngine.officer(w,t)
       if(p==null)Text("地方职位暂缺。旧任者的经历仍保存在人物档案。")else{Text("${p.name} · ${p.role}",style=MaterialTheme.typography.titleMedium);Text("${p.ageQuarters/4}岁 · 能力${p.ability} · 忠诚${p.loyalty}");Text("立场：${p.stance}；目标：${p.goal}");Text("俸禄${PayrollEngine.salary(w,p.id)}两/季 · 欠俸${PayrollEngine.owed(w,"person:${p.id}")}两",style=MaterialTheme.typography.bodySmall);TextButton(onClick={close();chat(p.id)}){Text("与地方官交谈")}}
       listOf("副官" to t.deputy,"主簿" to t.clerk).forEach {(post,id)->val aide=w.people.find {it.id==id&&it.alive}

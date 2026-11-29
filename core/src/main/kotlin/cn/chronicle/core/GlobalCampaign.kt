@@ -114,7 +114,8 @@ object GlobalCampaignEngine {
  }
  fun advanceMonth(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign {
   require(c.year<9999){"达到模拟年份上限"}
-  val next=GlobalWarEngine.advanceMonthly(atlas,GlobalMarchEngine.step(atlas,c).copy(month=(c.month+1).coerceAtMost(11)))
+  val negotiated=GlobalPeaceEngine.advanceNpc(atlas,c)
+  val next=GlobalWarEngine.advanceMonthly(atlas,GlobalMarchEngine.step(atlas,negotiated).copy(month=(c.month+1).coerceAtMost(11)))
   return if(c.month==11)advanceYear(atlas,next) else next
  }
  fun advance(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign {

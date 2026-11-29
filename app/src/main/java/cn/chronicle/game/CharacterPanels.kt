@@ -11,11 +11,16 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.chronicle.core.*
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable fun CharacterChat(vm:GameViewModel,w:World,onDecree:(Int,String)->Unit){
  val chat by vm.chat.collectAsState();val model by vm.models.state.collectAsState()
  val p=w.people.find {it.id==chat.person}?:return
@@ -26,7 +31,9 @@ import cn.chronicle.core.*
  val list=rememberLazyListState()
  LaunchedEffect(chat.records.size,chat.partial){if(chat.records.isNotEmpty())list.animateScrollToItem(chat.records.size-1)}
  Dialog(onDismissRequest={vm.closeChat()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
-  Surface(Modifier.fillMaxSize()) {Column(Modifier.fillMaxSize().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+  val focus=LocalFocusManager.current
+  val keyboard=LocalSoftwareKeyboardController.current
+  Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId=true }) {Column(Modifier.fillMaxSize().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Row {Text("与${p.name}交谈",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge);TextButton(onClick={vm.closeChat()}){Text("关闭对话")}}
    Text("${p.role} · ${DialogueEngine.identity(w,p)} · ${when{model.loaded->"本地 AI";model.loading->"本地模型加载中";model.exists&&vm.models.autoLoadOnChat->"发送时自动加载本地 AI";else->"规则模板"}}",style=MaterialTheme.typography.labelSmall)
    Text("信任${p.trust} / ${if(DialogueEngine.foreign(w,p)!=null)"履约意愿"else"忠诚"}${p.loyalty} / 怀疑${p.suspicion}",style=MaterialTheme.typography.labelSmall)
@@ -41,8 +48,8 @@ import cn.chronicle.core.*
    if(model.loading) {LinearProgressIndicator(Modifier.fillMaxWidth());Text(model.status,maxLines=1,style=MaterialTheme.typography.labelSmall)}
    if(DialogueEngine.access(w,p.id)==null){
     Row {DialogueEngine.approaches.take(3).forEach {a->FilterChip(selected=a==approach,onClick={approach=a},label={Text(a)})}}
-    OutlinedTextField(text,{text=it.take(400)},modifier=Modifier.fillMaxWidth().heightIn(max=120.dp),label={Text("说些什么…")},enabled=!chat.working,maxLines=3)
-    Row {if(chat.working)OutlinedButton(onClick={vm.cancelAi()}){Text(if(model.loading)"取消加载"else"取消生成")}else Button(onClick={vm.sendChat(text,approach);text=""},enabled=text.isNotBlank()){Text("发送对话")};ModelPanel(vm,compact=true);if(chat.note.isNotBlank())TextButton(onClick={showFeedback=true}){Text("反馈")}}
+    OutlinedTextField(text,{text=it.take(400)},modifier=Modifier.fillMaxWidth().heightIn(max=120.dp).testTag("release-character-chat-input"),label={Text("说些什么…")},enabled=!chat.working,maxLines=3)
+    Row {if(chat.working)OutlinedButton(onClick={vm.cancelAi()}){Text(if(model.loading)"取消加载"else"取消生成")}else Button(onClick={focus.clearFocus();keyboard?.hide();vm.sendChat(text,approach);text=""},enabled=text.isNotBlank()){Text("发送对话")};ModelPanel(vm,compact=true);if(chat.note.isNotBlank())TextButton(onClick={showFeedback=true}){Text("反馈")}}
     if(!chat.working)TextButton(onClick={showAuxiliary=true},enabled=text.isNotBlank()){Text("本次使用本地 AI ＋辅助 API")}
    }
   }}

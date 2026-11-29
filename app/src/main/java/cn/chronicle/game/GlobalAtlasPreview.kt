@@ -276,7 +276,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    game.wars.forEach{w->Text("${countryName(w.attacker)} / ${countryName(w.defender)} · ${regions[w.target]?.sourceName?:w.target} · ${w.participantIds.size}支编制 · ${w.monthsRemaining?.let{"剩余${it}月 · "+when(it){3->"动员";2->"进行";else->"待结算"}}?:"距年末${12-game.month}月"}")}
    val opponents=(game.wars.flatMap{listOf(it.attacker to it.defender,it.defender to it.attacker)}+game.seaConflict?.let{listOf(it.attacker to it.defender,it.defender to it.attacker)}.orEmpty()).filter{it.first==game.home}.map{it.second}.distinct()
    opponents.forEach{opponent->var confirmPeace by remember(opponent){mutableStateOf(false)};val reason=GlobalPeaceEngine.problem(game,opponent);if(!confirmPeace)OutlinedButton(onClick={confirmPeace=true},enabled=!saving&&reason==null){Text("与${countryName(opponent)}议和 · 40")}else{Text("支付40，双方所有未结算战线停止、动员费不退、现有领土不变。");TextButton(onClick={change{GlobalPeaceEngine.negotiate(game,opponent)};confirmPeace=false},enabled=!saving&&reason==null){Text("确认议和")};TextButton(onClick={confirmPeace=false}){Text("取消")}}}
-   game.truces.filter{it.first==game.home||it.second==game.home}.forEach{t->Text("停战：${countryName(if(t.first==game.home)t.second else t.first)} · 至${t.untilYear}年初")}
+   game.truces.takeLast(24).forEach{t->Text("停战：${countryName(t.first)} / ${countryName(t.second)} · 至${t.untilYear}年初"+(t.mediator?.let{" · 调停 "+countryName(it)}?:""))}
    game.warHistory.asReversed().take(12).forEach{w->HorizontalDivider();Text("${w.year}年 · ${countryName(w.attacker)} / ${countryName(w.defender)}");Text(w.result,style=MaterialTheme.typography.bodySmall)}
   }},confirmButton={TextButton(onClick={showWar=false}){Text("关闭")}})
  }

@@ -59,42 +59,40 @@ class ReleaseSmokeTest {
   * Compose can replace an EditText's accessibility node when the keyboard opens.
   * Requery after focusing and after each write, and verify the actual field value.
   */
- internal fun enterEditText(value:String) {
-  val selector=By.clazz("android.widget.EditText")
-  var focused=false
-  for(attempt in 1..6){
+ internal fun enterEditText(tag:String,value:String,readyButton:String) {
+  val selector=By.res(tag).clazz("android.widget.EditText")
+  val timeout=android.os.SystemClock.uptimeMillis()+20000
+  var attempt=0
+  while(android.os.SystemClock.uptimeMillis()<timeout){
+   attempt++
    val node=device.wait(Until.findObject(selector),1000)?:continue
-   try {
+   try{
+    if(!node.isEnabled)continue
     node.click()
-    focused=true
-    break
-   }catch(e:androidx.test.uiautomator.StaleObjectException){
-    println("RELEASE_EDIT_FOCUS_STALE_REQUERY attempt=$attempt")
-   }
-  }
-  if(!focused){
-   device.dumpWindowHierarchy(File(ctx.getExternalFilesDir(null),"release-failure.xml"))
-   error("Required release EditText cannot receive focus")
-  }
-  device.waitForIdle(500)
-  for(attempt in 1..8){
-   val node=device.wait(Until.findObject(selector),1000)?:continue
-   try {
-    node.text=value
-    // The release test may proceed only if the current Compose node exposes
-    // exactly the value intended for the city or character conversation.
-    val observed=device.wait(Until.findObject(selector),1000)?.text
-    if(observed==value){
-     device.pressBack()
-     return
+    val focused=device.wait(Until.findObject(By.res(tag).clazz("android.widget.EditText").focused(true)),1500)?:continue
+    focused.text=value
+    val deadline=android.os.SystemClock.uptimeMillis()+1800
+    while(android.os.SystemClock.uptimeMillis()<deadline){
+     val observed=device.findObject(selector)?.text
+     if(observed==value){
+      var imeVisible=false
+      ins.runOnMainSync {imeVisible=android.view.inspector.WindowInspector.getGlobalWindowViews().any{it.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())==true}}
+      if(imeVisible)device.pressBack()
+      val button=device.wait(Until.findObject(By.text(readyButton)),3000)
+      check(button!=null&&button.isEnabled){"Input committed but required action disabled: $readyButton"}
+      check(device.findObject(selector)?.text==value){"Input changed after IME dismissal: $tag"}
+      println("RELEASE_EDIT_COMMITTED tag=$tag attempt=$attempt")
+      return
+     }
+     android.os.SystemClock.sleep(120)
     }
-    println("RELEASE_EDIT_VALUE_NOT_COMMITTED attempt=$attempt actual=${observed?.take(40)}")
+    println("RELEASE_EDIT_VALUE_NOT_COMMITTED tag=$tag attempt=$attempt")
    }catch(e:androidx.test.uiautomator.StaleObjectException){
-    println("RELEASE_EDIT_WRITE_STALE_REQUERY attempt=$attempt")
+    println("RELEASE_EDIT_STALE_REQUERY tag=$tag attempt=$attempt")
    }
   }
   device.dumpWindowHierarchy(File(ctx.getExternalFilesDir(null),"release-failure.xml"))
-  error("Required release EditText never committed the specified value")
+  error("Required release EditText never committed the specified value: $tag")
  }
  /**
   * Retry only a known Android emulator launcher ANR, never conceal application failures.
@@ -161,7 +159,7 @@ class ReleaseSmokeTest {
   until {js("!!document.querySelector('#panel button.listing[title=\"county-jingji-01\"]')")=="true"}
   js("document.querySelector('#panel button.listing[title=\"county-jingji-01\"]').click();true")
   click("官员")
-  enterEditText("长安新县")
+  enterEditText("release-city-rename-input","长安新县","预览更名 · 5万两")
   click("预览更名 · 5万两");click("确认执行");click("关闭城邑")
   click("▶ 继续")
   until {val ts=world().getJSONArray("towns");(0 until ts.length()).any {ts.getJSONObject(it).optString("name")=="长安新县"}}
@@ -177,7 +175,7 @@ class ReleaseSmokeTest {
   js("document.querySelector('#panel button.listing[title=\"county-jingji-01\"]').click();true")
   click("官员");click("与地方官交谈")
   assertTrue("Model must start unloaded and be offered on send",device.wait(Until.hasObject(By.textContains("发送时自动加载本地 AI")),10000))
-  enterEditText("你近来是否安好");click("发送对话")
+  enterEditText("release-character-chat-input","你近来是否安好","发送对话");click("发送对话")
   until(210000){device.hasObject(By.textContains("本地模型回复 ·"))}
   screenshot("release-real-county-chat")
   val db=SQLiteDatabase.openDatabase(ctx.getDatabasePath("chronicle.db").path,null,SQLiteDatabase.OPEN_READONLY)
