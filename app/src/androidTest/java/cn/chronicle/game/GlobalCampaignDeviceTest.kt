@@ -70,4 +70,26 @@ class GlobalCampaignDeviceTest {
    assertEquals(fantasy,power.open()!!.campaign)
   }finally{root.deleteRecursively()}
  }
+ @Test fun freshInstallHasOfflineAtlasAndKeepsImportedSaves(){
+  val ctx=InstrumentationRegistry.getInstrumentation().targetContext;val slot=99092
+  val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
+  try{
+   val store=GlobalAtlasStore(ctx,slot)
+   val built=requireNotNull(store.open())
+   assertTrue(built.atlas.countries.size>=176)
+   assertTrue(built.atlas.regions.size>=176)
+   assertTrue(built.atlas.cities.size>=243)
+   assertEquals(built.hash,store.openBuiltin().hash)
+   assertNull(built.campaign)
+   val id=built.atlas.regions.first().sourceOwner
+   val c=GlobalScenarioRules().apply(built.atlas,GlobalCampaignEngine.create(built.atlas,built.hash,id,"古代",1000,42))
+   store.save(built.atlas,built.hash,c)
+   assertEquals(c,store.open()!!.campaign)
+   val custom=store.import(map().inputStream())
+   assertNotEquals(built.hash,custom.hash)
+   assertEquals(c,store.openBuiltin().campaign)
+   assertEquals(custom.hash,store.import(map().inputStream()).hash)
+  }finally{root.deleteRecursively()}
+ }
+
 }

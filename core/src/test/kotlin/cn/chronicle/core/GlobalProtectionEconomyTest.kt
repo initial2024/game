@@ -118,4 +118,16 @@ class GlobalProtectionEconomyTest{
   assertTrue(SaveJson.decodeFromString(GlobalCampaign.serializer(),oldJson).annualDefenseClaims.isEmpty())
  }
 
+ @Test fun unifiedRulesAreExplicitAndPreserveExistingCampaignState(){
+  val c=game()
+  val full=GlobalScenarioRules().apply(atlas,c)
+  assertTrue(full.autonomousWorld&&full.stateSuccession&&full.continuousWars&&full.livingEconomy&&full.historicalEvents)
+  assertEquals(c.countries,full.countries)
+  assertEquals(c.actor,full.actor)
+  val simple=GlobalScenarioRules(false,false,false,false,false).apply(atlas,full)
+  assertEquals(GlobalScenarioRules.from(c),GlobalScenarioRules.from(simple))
+  assertEquals(full,SaveJson.decodeFromString(GlobalCampaign.serializer(),SaveJson.encodeToString(GlobalCampaign.serializer(),full)))
+  GlobalCampaignEngine.verify(atlas,full,hash)
+ }
+
 }

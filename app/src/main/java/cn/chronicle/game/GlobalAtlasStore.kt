@@ -26,14 +26,14 @@ internal class GlobalAtlasStore(private val context:Context,slot:Int,private val
  }
  fun open():SavedGlobalAtlas? = synchronized(ioLock) {
   val h=try{read(pointer.openRead(),64).toString(Charsets.UTF_8)}catch(e:java.io.FileNotFoundException){
-   val asset=try{context.assets.open("personal_world.map")}catch(e:java.io.FileNotFoundException){return@synchronized null}
-   return@synchronized import(asset)
+   return@synchronized openBuiltin()
   }
   val bytes=read(AtomicFile(path(h,".map")).openRead(),16*1024*1024)
   require(digest(bytes)==h){"本地地图完整性检查失败"}
   val atlas=GlobalAtlasImport.parse(bytes)
   return@synchronized SavedGlobalAtlas(atlas,h,readCampaign(atlas,h),powerFantasy)
  }
+ fun openBuiltin():SavedGlobalAtlas=import(BuiltinGlobalAtlas.bytes(context).inputStream())
  private val campaignSuffix get()=if(powerFantasy)".power.campaign.json" else ".campaign.json"
  private fun readCampaign(atlas:GlobalAtlas,hash:String):GlobalCampaign? {
   val f=AtomicFile(path(hash,campaignSuffix))
