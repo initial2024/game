@@ -12,7 +12,7 @@ object GlobalBeginnerGuide {
   if(safe.isEmpty())return Step("country","查看本国情况","当前无可建设的和平地点。先了解国情、领土与战事。")
   val keys=domestic.map{it.key}.toSet()
   if(c.construction.keys.none{it in keys}){
-   val affordable=safe.any{GlobalConstruction.plan(atlas,c,setOf(it.key),"FARM").problem==null}
+   val affordable=c.construction.size<4096&&(GlobalCampaignEngine.perk(c,"FREE_BUILD")||c.countries.getValue(c.home).treasury>=GlobalConstruction.buildings.first{it.id=="FARM"}.price)
    return if(affordable)Step("build","完成首项建设","选择一处本国和平地区或城市，建造一级农田（近现代为农业设施）。查看价格再确认。")
     else Step("country","核查财政","当前首项建设不可执行。先查看国库及地方财政，不要盲目批量投入。")
   }

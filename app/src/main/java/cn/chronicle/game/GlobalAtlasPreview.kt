@@ -131,7 +131,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     OutlinedButton(onClick={playing=false;showWar=true},enabled=!saving,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("战事 · ${c.wars.size}",maxLines=1)}
     Button(onClick={playing=false;showControls=true},enabled=!saving,modifier=Modifier.weight(1f).testTag("global-atlas-menu"),contentPadding=PaddingValues(horizontal=4.dp,vertical=6.dp)){Text("纪年菜单",maxLines=1)}
    }
-   TextButton(onClick={playing=false;manageTarget=null;appointFirst=false;showConstruction=true},enabled=!saving&&GlobalLifeEngine.canGovern(c),modifier=Modifier.fillMaxWidth().testTag("global-quick-build"),contentPadding=PaddingValues(vertical=0.dp)){Text("建设与任官 · "+GlobalBeginnerGuide.next(atlas,c).short,maxLines=1,overflow=TextOverflow.Ellipsis)}
+   val guideStep=remember(atlas,c){GlobalBeginnerGuide.next(atlas,c)}
+   TextButton(onClick={playing=false;manageTarget=null;appointFirst=guideStep.action=="appoint";showConstruction=true},enabled=!saving&&GlobalLifeEngine.canGovern(c),modifier=Modifier.fillMaxWidth().testTag("global-quick-build"),contentPadding=PaddingValues(vertical=0.dp)){Text("建设与任官 · "+guideStep.short,maxLines=1,overflow=TextOverflow.Ellipsis)}
   }?:Column{Text("点选国家开始 · ${atlas.countries.size}国 · ${atlas.regions.size}区域 · 架空初始国情",style=MaterialTheme.typography.bodySmall);Text(if(atlas.countryLevel)"国家级底图：区域与国家相同"else"独立行政区地图",style=MaterialTheme.typography.labelSmall);if(home.isNotBlank()&&!showSetup)Button(onClick={showSetup=true},enabled=!saving&&!mapLoading,modifier=Modifier.fillMaxWidth()){Text("统一开局设置")}}
   if(nearby&&focusCountry.isNotEmpty())Text(if(focusBounds!=null)"周边视图 · "+countryName(focusCountry)else "该国暂无领地；可切换全球或选择其他国家",style=MaterialTheme.typography.labelSmall)
   if(mapLoading)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -150,7 +151,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     }
    }
    Surface(Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(6.dp),color=Color(0xD921323B),shape=MaterialTheme.shapes.small){
-    Text(when(layer){"外交"->"本国 青 · 敌对 红 · 友好 绿";"发展"->"颜色越亮 · 城市平均发展越高";"资源"->"架空资源：绿 农业 · 褐 矿业 · 蓝 商贸 · 越亮开发越高";else->"本国 青 · 选中 金 · 战区 红 · 驻地 圆点"},color=Color.White,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(6.dp))
+    Text(when(layer){"外交"->"本国 青 · 敌对 红 · 友好 绿";"发展"->"颜色越亮 · 城市平均发展越高";"建设"->"绿色越亮 · 建筑总等级越高 · 金边为选中国";"资源"->"架空资源：绿 农业 · 褐 矿业 · 蓝 商贸 · 越亮开发越高";else->"本国 青 · 选中 金 · 战区 红 · 驻地 圆点"},color=Color.White,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(6.dp))
    }
   }
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
@@ -213,7 +214,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  }},confirmButton={TextButton(onClick={val chosen=rules;change{chosen.apply(atlas,c)};showSettings=false},enabled=!saving){Text("保存设置")}},dismissButton={TextButton(onClick={showSettings=false},enabled=!saving){Text("取消")}})}
  if(showMapOptions)AlertDialog(onDismissRequest={showMapOptions=false},title={Text("地图显示")},text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
   Text("地图图层",style=MaterialTheme.typography.titleSmall)
-  Choices(listOf("疆域","外交","发展","资源"),layer,{layer=it})
+  Choices(listOf("疆域","外交","发展","资源","建设"),layer,{layer=it})
   ChronicleRuleSwitch("显示城市",showCities,true){showCities=it}
   ChronicleRuleSwitch("显示驻地",showUnitMarkers,true){showUnitMarkers=it}
   ChronicleRuleSwitch("显示国名",showNames,true){showNames=it}
@@ -522,6 +523,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
      if(c!=null&&id==game.home&&game.civic!=null){val actor=game.actor;OutlinedButton(onClick={change{GlobalCivicEngine.visit(atlas,game,c.id)}},enabled=!saving&&actor!=null&&actor.alive&&!actor.retired&&actor.yearlyActions<3&&actor.wealth>=3&&game.civic?.lastVisitYear!=game.year){Text("地方巡游 · 3私产")}}
      if(id==game.home&&GlobalLifeEngine.canGovern(game)){
       val target=if(c!=null)"city:"+c.id else if(r!=null)"region:"+r.id else null
+      if(target!=null){val levels=game.construction[target].orEmpty();Text("建筑：${levels.values.sum()}级 · "+GlobalConstruction.buildings.joinToString(" / "){b->"${GlobalConstruction.label(game,b)}${levels[b.id]?:0}"},style=MaterialTheme.typography.bodySmall)}
       if(target!=null)game.appointees[target]?.takeIf{it.owner==game.home}?.let{Text("现任地方官：${it.name} · 能力${it.ability} · 忠诚${it.loyalty}",style=MaterialTheme.typography.bodySmall)}
       OutlinedButton(onClick={manageTarget=target;appointFirst=false;picked=null;showConstruction=true},enabled=!saving,modifier=Modifier.testTag("global-open-construction")){Text(if(target==null)"中央建设与任官"else"建筑建设与地方任官")}
      }

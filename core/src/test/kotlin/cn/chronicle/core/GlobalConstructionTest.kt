@@ -34,4 +34,16 @@ class GlobalConstructionTest{
   val spec=ModelCatalog.moeCandidate;spec.verify()
   assertTrue(spec in ModelCatalog.available(true));assertFalse(spec in ModelCatalog.available(false))
  }
+ @Test fun officialBonusIsLocalBoundedAndFollowsOwnership(){
+  val c=campaign()
+  val p=GlobalAppointee("a",1,"测试官",40,95,95,1000)
+  val built=c.copy(construction=mapOf("region:ra" to mapOf("WORKSHOP" to 5)),appointees=mapOf("region:ra" to p))
+  assertEquals(22,GlobalAppointments.managementPercent(p))
+  assertEquals(24L,GlobalConstruction.income(atlas,built,GlobalCampaignEngine.owners(atlas,built))["a"])
+  val captured=built.copy(warOwners=mapOf("ra" to "b"))
+  assertEquals(20L,GlobalConstruction.income(atlas,captured,GlobalCampaignEngine.owners(atlas,captured))["b"])
+  assertTrue(GlobalAppointments.prune(atlas,captured).appointees.isEmpty())
+  assertEquals(0L,GlobalAppointments.managementBonus(built,"region:ra","a",0))
+ }
+
 }

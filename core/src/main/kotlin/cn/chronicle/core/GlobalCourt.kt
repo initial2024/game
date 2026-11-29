@@ -43,7 +43,9 @@ object GlobalCourtEngine {
   // Clear stale office data following a transfer. Uninspected offices remain implicit.
   val offices=c.localOffices.filter{(id,o)->cityOwners[id]==o.owner}.mapValues{(id,o)->
    val drift=Random(c.seed xor c.year.toLong()*1013L xor id.hashCode().toLong()).nextInt(0,4)
-   o.copy(misconduct=(o.misconduct+drift).coerceAtMost(100),evidence=0)
+   val official=c.appointees["city:"+id]?.takeIf{it.owner==o.owner}
+   val prevention=if(official!=null&&official.loyalty>=80)2 else if(official!=null&&official.loyalty>=60)1 else 0
+   o.copy(misconduct=(o.misconduct+(drift-prevention).coerceAtLeast(0)).coerceAtMost(100),evidence=0)
   }
   return GlobalAppointments.prune(atlas,c.copy(localOffices=offices))
  }

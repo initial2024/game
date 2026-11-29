@@ -40,12 +40,13 @@ object GlobalConstruction {
   for(t in plan.targets)levels[t.key]=levels[t.key].orEmpty()+(building to (level(c,t.key,building)+1))
   return next.copy(construction=levels,notes=(c.notes+"【建设】${plan.targets.size}处${label(c,b)}升级，支出${plan.cost}。").takeLast(32))
  }
+ fun baseIncome(c:GlobalCampaign,key:String)=buildings.sumOf{it.annualIncome*level(c,key,it.id)}
  fun income(atlas:GlobalAtlas,c:GlobalCampaign,owners:Map<String,String>):Map<String,Long>{
   if(c.construction.isEmpty())return emptyMap()
   val byKey=targets(atlas).associateBy{it.key};val totals=mutableMapOf<String,Long>()
   for((key,levels) in c.construction){val t=byKey[key]?:continue;val owner=owners[t.region]?:continue
    if(owner in c.fallenStates)continue
-   val full=buildings.sumOf{it.annualIncome*(levels[it.id]?:0)};val value=if(blocked(c,t.region))full/2 else full
+   val base=baseIncome(c,key);val full=base+GlobalAppointments.managementBonus(c,key,owner,base);val value=if(blocked(c,t.region))full/2 else full
    totals[owner]=(totals[owner]?:0L)+value
   }
   return totals
@@ -83,7 +84,16 @@ object GlobalAppointments {
   val reason=problem(atlas,c,t);require(reason==null){reason.orEmpty()}
   require(candidate in candidates(c,t)&&candidate.ability>=50){"候选人不符合任职要求"}
   val n=c.countries.getValue(c.home)
-  return c.copy(appointees=c.appointees+(key to candidate),countries=c.countries+(c.home to n.copy(treasury=n.treasury-10)),notes=(c.notes+"【任官】${t.name}：任命${candidate.name}，支出10。").takeLast(32))
+  val office=if(key.startsWith("city:"))GlobalCourtEngine.office(atlas,c,key.removePrefix("city:"))else null
+  require(office==null||office.generation<10000){"地方官任次达到上限"}
+  val offices=if(office==null)c.localOffices else c.localOffices+(key.removePrefix("city:") to office.copy(generation=office.generation+1))
+  return c.copy(localOffices=offices,appointees=c.appointees+(key to candidate),countries=c.countries+(c.home to n.copy(treasury=n.treasury-10)),notes=(c.notes+"【任官】${t.name}：任命${candidate.name}，支出10。").takeLast(32))
+ }
+ /** Higher ability and loyalty increase revenue at this location only. */
+ fun managementPercent(p:GlobalAppointee)=((p.ability+p.loyalty-100).coerceIn(0,100))/4
+ fun managementBonus(c:GlobalCampaign,key:String,owner:String,base:Long):Long{
+  val p=c.appointees[key]?.takeIf{it.owner==owner}?:return 0
+  return base*managementPercent(p)/100
  }
  fun prune(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
   if(c.appointees.isEmpty())return c

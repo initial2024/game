@@ -46,10 +46,11 @@ import cn.chronicle.core.*
      }
     }else{
      Row(verticalAlignment=Alignment.CenterVertically){Text(target.name,Modifier.weight(1f));TextButton(onClick={selected=emptySet();chosen=null}){Text("更换辖区")}}
-     c.appointees[target.key]?.takeIf{it.owner==c.home}?.let{Text("现任：${it.name} · 能力${it.ability} · 忠诚${it.loyalty}")}
+     c.appointees[target.key]?.takeIf{it.owner==c.home}?.let{Text("现任：${it.name} · 能力${it.ability} · 忠诚${it.loyalty} · 建筑收入加成${GlobalAppointments.managementPercent(it)}%")}
+     Text("高能力和忠诚增加辖区建筑收入；城市官员忠诚≥60时减缓新增账目问题。既有账目不会因任命消失。",style=MaterialTheme.typography.labelSmall)
      LazyColumn(Modifier.weight(1f)){
       item{OutlinedTextField(nameQuery,{nameQuery=it;chosen=null},label={Text("姓名筛选")},singleLine=true);Text("最低能力 ${minAbility}");Slider(minAbility.toFloat(),{minAbility=it.toInt();chosen=null},valueRange=50f..95f);Text("最低忠诚 ${minLoyalty}");Slider(minLoyalty.toFloat(),{minLoyalty=it.toInt();chosen=null},valueRange=30f..95f);TextButton(onClick={chosen=candidates.randomOrNull()},enabled=candidates.isNotEmpty()){Text("随机选择符合条件者")}}
-      items(candidates){p->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(chosen==p,{chosen=p});Text("${p.name} · ${p.age}岁 · 能力${p.ability} · 忠诚${p.loyalty}")}}
+      items(candidates){p->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(chosen==p,{chosen=p});Text("${p.name} · ${p.age}岁 · 能力${p.ability} · 忠诚${p.loyalty} · 收益+${GlobalAppointments.managementPercent(p)}%")}}
      }
     }
     if(appoint){
@@ -63,7 +64,7 @@ import cn.chronicle.core.*
      Text("预计支出 ${plan.cost} · 每处升级一级")
      val chosenBuilding=GlobalConstruction.buildings.first{it.id==building}
      Text("和平年份每级增加 ${chosenBuilding.annualIncome} 国库收入；建设即时完成。",style=MaterialTheme.typography.labelSmall)
-     if(plan.problem!=null)Text(plan.problem,color=MaterialTheme.colorScheme.error)
+     plan.problem?.let{Text(it,color=MaterialTheme.colorScheme.error)}
      Button(onClick={val keys=selected;val kind=building;val payLocal=local;commit{GlobalConstruction.build(atlas,it,keys,kind,payLocal)}},enabled=!saving&&plan.problem==null,modifier=Modifier.fillMaxWidth().testTag("global-build-confirm")){Text("确认建设")}
     }
    }
