@@ -20,6 +20,8 @@ internal fun ChronicleClockHud(world: World, ui: UiState, vm: GameViewModel, com
  val status = when {
   world.ended -> "本纪年已结束"
   hasBulletin -> "重大奏报待阅：剧情 → 目标与奏报"
+  ui.clockCommitting && ui.paused -> "正在完成本次结算，随后暂停"
+  ui.clockCommitting -> "正在保存本次时间结算"
   ui.busy -> "正在处理事务，时间暂缓"
   ui.paused -> "时间已暂停 · 点击继续"
   else -> "时间流动中 · 约每2秒推进${ui.speed}日"
@@ -50,7 +52,7 @@ internal fun ChronicleClockHud(world: World, ui: UiState, vm: GameViewModel, com
     TextButton(
      onClick = { vm.toggleClock() },
      modifier = Modifier.testTag(if (compact) "map-clock" else "clock-toggle"),
-     enabled = !world.ended
+     enabled = !world.ended && (!ui.paused || !ui.clockCommitting)
     ) { Text(if (ui.paused) "▶ 继续" else "Ⅱ 暂停") }
     TextButton(
      onClick = { vm.changeSpeed() },
@@ -59,7 +61,7 @@ internal fun ChronicleClockHud(world: World, ui: UiState, vm: GameViewModel, com
     TextButton(
      onClick = { vm.advanceOneDay() },
      modifier = Modifier.testTag(if (compact) "map-clock-step" else "clock-step"),
-     enabled = ui.paused && !ui.busy && !hasBulletin && !world.ended
+     enabled = ui.paused && !ui.busy && !ui.clockCommitting && !hasBulletin && !world.ended
     ) { Text("走1日") }
     Text(
      status,

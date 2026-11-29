@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-data class UiState(val world:World?=null,val slot:Int=1,val slots:List<Slot> = emptyList(),val busy:Boolean=false,val message:String="",val archive:List<Entry> = emptyList(),val offset:Int=0,val aiText:String="",val generating:Boolean=false,val paused:Boolean=true,val speed:Int=1,val ready:Boolean=false,val cityId:String?=null)
+data class UiState(val world:World?=null,val slot:Int=1,val slots:List<Slot> = emptyList(),val busy:Boolean=false,val message:String="",val archive:List<Entry> = emptyList(),val offset:Int=0,val aiText:String="",val generating:Boolean=false,val paused:Boolean=true,val speed:Int=1,val ready:Boolean=false,val cityId:String?=null,val clockCommitting:Boolean=false)
 data class ChatState(val person:Int?=null,val records:List<DialogueRecord> = emptyList(),val working:Boolean=false,val partial:String="",val note:String="",val relationship:String="")
 class GameViewModel(app:Application):AndroidViewModel(app) {
  private val store=Store(app)
@@ -29,7 +29,19 @@ class GameViewModel(app:Application):AndroidViewModel(app) {
  private val chatOpenEpoch=java.util.concurrent.atomic.AtomicLong()
  @Volatile private var foreground=true
  fun foreground(active:Boolean) {foreground=active;models.foreground=active;if(active)models.resumed()}
- fun toggleClock() {val w=mutable.value.world;if(w?.ended==true){message("本纪年已结束，档案仍可查看。");return};if(w!=null&&ChronicleEngine.needsPause(w)){message("请先在剧情的目标与奏报中阅毕重大奏报，再继续时间。");return};mutable.update {it.copy(paused=!it.paused)}}
+ fun toggleClock() {
+  mutable.update {ui->
+   val world=ui.world
+   when{
+    !ui.paused->ui.copy(paused=true)
+    world==null->ui.copy(message="请先建立游戏存档")
+    world.ended->ui.copy(message="本纪年已结束，档案仍可查看。")
+    ChronicleEngine.needsPause(world)->ui.copy(message="请先在剧情的目标与奏报中阅毕重大奏报，再继续时间。")
+    ui.clockCommitting->ui.copy(message="正在完成此前的时间结算，请在结算结束后继续。")
+    else->ui.copy(paused=false)
+   }
+  }
+ }
  fun changeSpeed() {val values=listOf(1,4,16,64);mutable.update { currentUi -> currentUi.copy(speed=values[(values.indexOf(currentUi.speed)+1)%values.size]) }}
  /** Advance exactly one game day while paused, through the authoritative transaction. */
  fun advanceOneDay() = task {
@@ -49,14 +61,20 @@ class GameViewModel(app:Application):AndroidViewModel(app) {
     delay(2000)
     if(!foreground || mutable.value.paused || mutable.value.busy || mutable.value.world==null || lock.isLocked)continue
     lock.withLock {
-     if(!foreground || mutable.value.paused || mutable.value.busy)return@withLock
-     runCatching {
-      val current=mutable.value.world?:return@withLock
-      val out=RealtimeEngine.advance(current,mutable.value.speed,stopOnImportant=true)
-      val meaningful=out.entry.events.isNotEmpty()||out.entry.ledger.isNotEmpty()
-      store.commit(mutable.value.slot,current.revision,out,meaningful)
-      mutable.update { currentUi -> currentUi.copy(world=out.world,paused=currentUi.paused||ChronicleEngine.needsPause(out.world)||out.world.ended,slots=if(meaningful)store.slots() else mutable.value.slots) }
-     }.onFailure {mutable.update { currentUi -> currentUi.copy(paused=true,message="时间已暂停：${it.message}") }}
+     // Claim the tick atomically against pause and manual tasks.
+      val snapshot=mutable.value
+      val current=snapshot.world?:return@withLock
+      if(!foreground||snapshot.paused||snapshot.busy||snapshot.clockCommitting)return@withLock
+      if(!mutable.compareAndSet(snapshot,snapshot.copy(clockCommitting=true)))return@withLock
+      try {
+       val out=RealtimeEngine.advance(current,snapshot.speed,stopOnImportant=true)
+       val meaningful=out.entry.events.isNotEmpty()||out.entry.ledger.isNotEmpty()
+       store.commit(snapshot.slot,current.revision,out,meaningful)
+       val updatedSlots=if(meaningful)store.slots()else null
+       mutable.update { ui -> ui.copy(world=out.world,paused=ui.paused||ChronicleEngine.needsPause(out.world)||out.world.ended,slots=updatedSlots?:ui.slots,clockCommitting=false) }
+      }catch(e:CancellationException){throw e}
+      catch(e:Exception){mutable.update {ui->ui.copy(paused=true,message="时间已暂停：${e.message}",clockCommitting=false)}}
+      finally{mutable.update{ui->if(ui.clockCommitting)ui.copy(clockCommitting=false)else ui}}
     }
    }
   }
