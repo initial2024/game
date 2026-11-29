@@ -11,7 +11,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.encodeToString
 import java.io.File
-import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
@@ -77,11 +76,12 @@ class ModelDownloadService:Service(){
         val code=connection.responseCode
         val length=connection.getHeaderField("Content-Length")?.let{it.toLongOrNull()?:error("响应长度无效")}?:-1L
         val range=ModelDownloadRange.validate(code,offset,spec.bytes,connection.getHeaderField("Content-Range"),length,connection.getHeaderField("Content-Encoding"))
-        offset=range.start
-        RandomAccessFile(part,"rw").use {out->if(offset==0L)out.setLength(0);out.seek(offset)
-         connection.inputStream.use {input->val buffer=ByteArray(65536);var chunks=0
-          while(!ModelTransfer.paused.get()){ensureActive();val n=input.read(buffer);if(n<0)break;require(n.toLong()<=range.endExclusive-offset){"响应超出已声明的下载范围"};out.write(buffer,0,n);offset+=n;if(chunks++%16==0)update("$host · ${offset/1048576}/${spec.bytes/1048576}MiB",progress=offset.toFloat()/spec.bytes)}
-         };out.fd.sync()
+        var chunks=0
+        val caller=currentCoroutineContext()
+        connection.inputStream.use {input->
+         offset=ModelDownloadBody.write(part,input,range.start,range.endExclusive,checkpoint={
+          caller.ensureActive();if(ModelTransfer.paused.get())throw CancellationException("下载已暂停")
+         },progress={written->if(chunks++%16==0)update("$host · ${written/1048576}/${spec.bytes/1048576}MiB",progress=written.toFloat()/spec.bytes)})
         }
        }finally{connection.disconnect();ModelTransfer.connection=null}
       }
