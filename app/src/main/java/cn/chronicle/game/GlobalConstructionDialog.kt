@@ -14,13 +14,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.chronicle.core.*
 
-@Composable internal fun GlobalConstructionDialog(atlas:GlobalAtlas,c:GlobalCampaign,initial:String?,saving:Boolean,commit:((GlobalCampaign)->GlobalCampaign)->Unit,onClose:()->Unit){
+@Composable internal fun GlobalConstructionDialog(atlas:GlobalAtlas,c:GlobalCampaign,initial:String?,saving:Boolean,commit:((GlobalCampaign)->GlobalCampaign)->Unit,onClose:()->Unit,initialAppointment:Boolean=false){
  val owners=remember(atlas,c.regionOwners,c.warOwners){GlobalCampaignEngine.owners(atlas,c)}
  val targets=remember(atlas,owners,c.home){GlobalConstruction.targets(atlas).filter{owners[it.region]==c.home}.sortedBy{it.name}}
  var selected by remember(initial){mutableStateOf(initial?.let{setOf(it)}?:emptySet())}
  var query by remember{mutableStateOf("")};var type by remember{mutableStateOf("全部")}
  var building by remember{mutableStateOf("FARM")};var local by remember{mutableStateOf(false)}
- var appoint by remember{mutableStateOf(false)};var minAbility by remember{mutableStateOf(50)};var minLoyalty by remember{mutableStateOf(30)};var nameQuery by remember{mutableStateOf("")}
+ var appoint by remember(initialAppointment){mutableStateOf(initialAppointment)};var minAbility by remember{mutableStateOf(50)};var minLoyalty by remember{mutableStateOf(30)};var nameQuery by remember{mutableStateOf("")}
  var chosen by remember{mutableStateOf<GlobalAppointee?>(null)}
  val visible=targets.filter{(type=="全部"||it.key.startsWith(if(type=="城市")"city:"else "region:"))&&(it.name.contains(query,true)||it.key.contains(query,true))}
  val plan=remember(atlas,c,selected,building,local){GlobalConstruction.plan(atlas,c,selected,building,local)}
@@ -29,7 +29,7 @@ import cn.chronicle.core.*
  Dialog(onDismissRequest={if(!saving)onClose()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
   Surface(Modifier.fillMaxSize()){
    Column(Modifier.fillMaxSize().imePadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-    Row(verticalAlignment=Alignment.CenterVertically){Text("中央建设与地方任官",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge);TextButton(onClick=onClose,enabled=!saving){Text("返回")}}
+    Row(verticalAlignment=Alignment.CenterVertically){Text("中央建设与地方任官",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge);TextButton(onClick=onClose,enabled=!saving,modifier=Modifier.testTag("global-construction-close")){Text("返回")}}
     Row{FilterChip(!appoint,{appoint=false},label={Text("建筑")});FilterChip(appoint,{appoint=true;chosen=null;if(selected.size>1)selected=emptySet()},label={Text("任官")})}
     if(!appoint||target==null){
      OutlinedTextField(query,{query=it.take(80)},label={Text("筛选城市、地区")},singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -61,6 +61,8 @@ import cn.chronicle.core.*
      Row(Modifier.horizontalScroll(rememberScrollState())){GlobalConstruction.buildings.forEach{b->FilterChip(building==b.id,{building=b.id},label={Text(GlobalConstruction.label(c,b))})}}
      Row(verticalAlignment=Alignment.CenterVertically){Checkbox(local,{local=it});Text("使用地方金库（同地区合计核算）")}
      Text("预计支出 ${plan.cost} · 每处升级一级")
+     val chosenBuilding=GlobalConstruction.buildings.first{it.id==building}
+     Text("和平年份每级增加 ${chosenBuilding.annualIncome} 国库收入；建设即时完成。",style=MaterialTheme.typography.labelSmall)
      if(plan.problem!=null)Text(plan.problem,color=MaterialTheme.colorScheme.error)
      Button(onClick={val keys=selected;val kind=building;val payLocal=local;commit{GlobalConstruction.build(atlas,it,keys,kind,payLocal)}},enabled=!saving&&plan.problem==null,modifier=Modifier.fillMaxWidth().testTag("global-build-confirm")){Text("确认建设")}
     }

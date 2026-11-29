@@ -60,6 +60,11 @@ import kotlinx.coroutines.*
   Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
    Text("全球纪年 · 统一开局",style=MaterialTheme.typography.headlineSmall)
    Text("先选择世界底图，再选国家与人物。全球存档独立于地区剧本。")
+   OutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+    Text("第一次玩？",style=MaterialTheme.typography.titleMedium)
+    Text("建议关闭爽文模式 → 选择一个历史底图 → 点国家 → 选君主 → 简易模拟。开局后先建设一处，再任命地方官，手动推进一月。游戏无需下载AI模型。",style=MaterialTheme.typography.bodySmall)
+    Text("地图内的「指南」可随时查看下一步。",style=MaterialTheme.typography.labelMedium)
+   }}
    ChronicleRuleSwitch("爽文模式（独立存档）",power,!busy){entries=emptyList();power=it}
    Button(onClick={open{store.open()}},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-root-resume")){Text("继续全球纪年 / 默认地图")}
    for(preset in BuiltinAtlasPreset.entries){

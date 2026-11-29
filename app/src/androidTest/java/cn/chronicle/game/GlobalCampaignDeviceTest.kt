@@ -248,7 +248,7 @@ class GlobalCampaignDeviceTest {
    compose.onNodeWithTag("global-build-confirm").assertIsEnabled().performClick()
    compose.waitUntil(20000){GlobalConstruction.level(persisted.get(),"region:$region","FARM")==1}
    compose.waitForIdle()
-   compose.onNodeWithText("返回").performClick()
+   compose.onNodeWithTag("global-construction-close").performClick()
    compose.onNodeWithTag("global-atlas-menu").performClick()
    compose.onNodeWithText("中央建设与任官").performScrollTo().performClick()
    compose.onNodeWithText("选择筛选结果（最多100）").performClick()
@@ -258,6 +258,27 @@ class GlobalCampaignDeviceTest {
    assertEquals(1,GlobalConstruction.level(n,"city:"+atlas.cities.single().id,"FARM"))
    assertEquals(original-48,n.countries.getValue("A").treasury)
    GlobalCampaignEngine.verify(atlas,n,hash)
+  }finally{root.deleteRecursively()}
+ }
+
+ @Test fun guideOpensRealConstructionWithoutChangingSave(){
+  val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+  val slot=99098;val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
+  try{
+   val store=GlobalAtlasStore(ctx,slot);val saved=store.import(map().inputStream())
+   val c=GlobalCampaignEngine.create(saved.atlas,saved.hash,"A","古代",1000,42)
+   store.save(saved.atlas,saved.hash,c)
+   compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){
+    GlobalAtlasPreview(saved.atlas,saved.hash,c,false,{next->withContext(Dispatchers.IO){store.save(saved.atlas,saved.hash,next)}},{error("No model")},{_,_->error("No model")},onClose={})
+   }}
+   compose.onNodeWithTag("global-guide-open").assertIsDisplayed().performClick()
+   compose.onNodeWithTag("global-guide-next").assertIsEnabled().performClick()
+   compose.onNodeWithTag("global-build-confirm").assertIsNotEnabled()
+   assertEquals(c,store.open()!!.campaign)
+   compose.onNodeWithTag("global-construction-close").performClick()
+   compose.onNodeWithTag("global-guide-open").performClick()
+   compose.onNodeWithTag("global-guide-close").performClick()
+   compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
   }finally{root.deleteRecursively()}
  }
 
