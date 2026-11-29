@@ -40,4 +40,47 @@ class GlobalProtectionEconomyTest{
   assertEquals(c.countries,next.countries)
   assertEquals(c.copy(livingEconomy=false),GlobalLivingEconomy.advance(atlas,c.copy(livingEconomy=false)))
  }
+ @Test fun fifthAnnualTributeIsPaidBeforeExpiration(){
+  var p=GlobalProtectionEngine.sign(atlas,game(),"b",true)
+  val initial=p.countries.values.sumOf{it.treasury}
+  repeat(5){
+   val closing=p.year
+   p=GlobalProtectionEngine.expire(GlobalProtectionEngine.settle(p.copy(year=closing+1,month=0),closingYear=closing))
+   assertEquals(initial,p.countries.values.sumOf{it.treasury})
+   assertEquals(1000L+5L*(it+1),p.countries.getValue("a").treasury)
+   assertEquals(1000L-5L*(it+1),p.countries.getValue("b").treasury)
+   GlobalCampaignEngine.verify(atlas,p,hash)
+  }
+  assertTrue(p.protectorates.isEmpty())
+  assertEquals(p,GlobalProtectionEngine.settle(p.copy(year=1006),closingYear=1005).copy(year=1005))
+ }
+ @Test fun yearBoundaryPaysOnceAndRemovesExpiredPact(){
+  val p=GlobalProtectionEngine.sign(atlas,game(),"b",true).copy(year=1004)
+  val control=GlobalCampaignEngine.advance(atlas,p.copy(protectorates=emptyList()))
+  val next=GlobalCampaignEngine.advance(atlas,p)
+  assertEquals(1005,next.year)
+  assertTrue(next.protectorates.isEmpty())
+  assertEquals(control.countries.getValue("a").treasury+5L,next.countries.getValue("a").treasury)
+  assertEquals(control.countries.getValue("b").treasury-5L,next.countries.getValue("b").treasury)
+  assertEquals(control.countries.values.sumOf{it.treasury},next.countries.values.sumOf{it.treasury})
+  GlobalCampaignEngine.verify(atlas,next,hash)
+ }
+ @Test fun defenseGrantPrecedesPendingWarResolutionAndIsNotMultiplied(){
+  val p=GlobalProtectionEngine.sign(atlas,game(),"b",true).copy(year=1004)
+  val defending=p.copy(wars=listOf(GlobalWar("c","b","rc",1004)))
+  val paid=GlobalProtectionEngine.settle(defending.copy(year=1005),closingYear=1004)
+  assertEquals(995L,paid.countries.getValue("a").treasury)
+  assertEquals(1005L,paid.countries.getValue("b").treasury)
+  assertEquals(3000L,paid.countries.values.sumOf{it.treasury})
+  val twice=GlobalProtectionEngine.settle(defending.copy(year=1005,wars=defending.wars+defending.wars),closingYear=1004)
+  assertEquals(paid.countries,twice.countries)
+  val offensive=GlobalProtectionEngine.settle(p.copy(year=1005,wars=listOf(GlobalWar("b","c","rd",1004))),closingYear=1004)
+  assertEquals(1005L,offensive.countries.getValue("a").treasury)
+  assertEquals(995L,offensive.countries.getValue("b").treasury)
+  val poor=defending.copy(year=1005,countries=defending.countries+("a" to defending.countries.getValue("a").copy(treasury=45)))
+  val reserved=GlobalProtectionEngine.settle(poor,closingYear=1004)
+  assertEquals(50L,reserved.countries.getValue("a").treasury)
+  assertEquals(995L,reserved.countries.getValue("b").treasury)
+ }
+
 }

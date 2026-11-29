@@ -157,7 +157,8 @@ object GlobalCampaignEngine {
    if(n.treasury>=cost+50){cities[choice.id]=old.copy(development=old.development+1);states[id]=n.copy(treasury=n.treasury-cost);built++}
   }
   val updated=note(c.copy(year=c.year+1,month=0,countries=states,cities=cities),"第${c.year+1}年：${next.size}国财政、人口与稳定结算；自主城市建设${built}项；本国国库${states.getValue(c.home).treasury}。")
-  val peaceful=GlobalProtectionEngine.expire(GlobalAllianceEngine.expire(GlobalRestorationAid.expire(GlobalPeaceEngine.expire(updated))))
+  val protectionPaid=GlobalProtectionEngine.settle(updated,closingYear=c.year)
+  val peaceful=GlobalProtectionEngine.expire(GlobalAllianceEngine.expire(GlobalRestorationAid.expire(GlobalPeaceEngine.expire(protectionPaid))))
   val blockedSeaTrade=GlobalConflictYear.pairs(updated)
   val funded=GlobalTradeEngine.settle(peaceful,blockedSeaTrade).copy(annualConflicts=emptyList(),annualContested=emptySet())
   val land=GlobalWarEngine.advance(atlas,funded)
