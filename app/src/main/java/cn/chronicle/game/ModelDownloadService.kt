@@ -85,14 +85,23 @@ class ModelDownloadService:Service(){
       }
       if(ModelTransfer.paused.get())break
       require(offset==spec.bytes){"下载未完整，保留断点"};update("正在校验SHA-256",progress=1f)
-      if(ModelManager.hash(part)!=spec.sha256){part.delete();error("完整性校验失败，拒绝安装")}
+      val caller=currentCoroutineContext()
+      val digest=ModelManager.hash(part){caller.ensureActive();if(ModelTransfer.paused.get())throw CancellationException("下载校验已暂停")}
+      if(digest!=spec.sha256){part.delete();error("完整性校验失败，拒绝安装")}
       if(ModelTransfer.paused.get())break
-      ModelManager.checkHeader(part)
+      // A verified download can still be unsupported by this APK. Do not replace the old model.
+      val compatibility=runCatching {ModelManager.checkHeader(part);GgufPreflight.checkEngine(GgufPreflight.inspect(part),BuildConfig.EXPERIMENTAL_ENGINE)}
+      if(compatibility.isFailure){
+       failure=IllegalArgumentException("模型不适用于当前引擎，已保留原模型：${compatibility.exceptionOrNull()?.message}")
+       part.delete()
+       break
+      }
+      caller.ensureActive();if(ModelTransfer.paused.get())break
       // Replace only after complete download and SHA-256 verification; retain old model on failure.
       try {java.nio.file.Files.move(part.toPath(),model.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING)}
       catch(_:java.nio.file.AtomicMoveNotSupportedException){java.nio.file.Files.move(part.toPath(),model.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)}
       prefs.edit().putString("sha",spec.sha256).putString("active",spec.label).putString("active-spec",SaveJson.encodeToString(spec)).commit();update("${spec.label}下载完成，校验通过",false,1f,true);installed=true;break
-     }catch(e:Exception){failure=e;if(!ModelTransfer.paused.get())update("当前源失败，保留断点并尝试下一源：${e.message?.take(80)}")}
+     }catch(e:CancellationException){if(ModelTransfer.paused.get())break else throw e}catch(e:Exception){failure=e;if(!ModelTransfer.paused.get())update("当前源失败，保留断点并尝试下一源：${e.message?.take(80)}")}
     }
     if(!installed)update(if(ModelTransfer.paused.get())"已暂停；返回模型中心可继续"else"下载失败：${failure?.message?.take(160)}；可切源继续",false)
    }catch(e:Exception){update(if(ModelTransfer.paused.get())"已暂停，断点已保留"else"传输未完成：${e.message}",false)}finally{if(Build.VERSION.SDK_INT>=24)stopForeground(STOP_FOREGROUND_DETACH)else @Suppress("DEPRECATION")stopForeground(false);stopSelf()}

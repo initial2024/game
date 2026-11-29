@@ -142,6 +142,39 @@ class GlobalCampaignDeviceTest {
   }finally{root.deleteRecursively()}
  }
 
+ @Test fun localFinanceControlsPersistAndDoNotDuplicateNationalMoney(){
+  val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+  val slot=99096;val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
+  try{
+   val store=GlobalAtlasStore(ctx,slot)
+   val saved=store.import(map().inputStream())
+   val atlas=saved.atlas;val hash=saved.hash
+   val c=GlobalCampaignEngine.create(atlas,hash,"A","古代",1000,42)
+   val region=atlas.regions.single().id
+   val original=c.countries.getValue("A").treasury
+   store.save(atlas,hash,c)
+   val persisted=java.util.concurrent.atomic.AtomicReference(c)
+   compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){
+    GlobalAtlasPreview(atlas,hash,c,false,{next->withContext(Dispatchers.IO){store.save(atlas,hash,next)};persisted.set(next)},{error("No model")},{_,_->error("No model")},onClose={})
+   }}
+   compose.onNodeWithTag("global-atlas-search").performClick()
+   compose.onNodeWithTag("global-search-地区").performClick()
+   compose.onNodeWithTag("global-atlas-query").performTextInput(region)
+   compose.onNodeWithTag("global-atlas-region-$region").performClick()
+   compose.onNodeWithTag("regional-treasury").performScrollTo().assertTextContains("地方金库：0")
+   compose.onNodeWithTag("regional-grant").performScrollTo().assertIsEnabled().performClick()
+   compose.waitUntil(20000){GlobalRegionalFinance.balance(persisted.get(),region)==15L}
+   compose.onNodeWithTag("regional-treasury").performScrollTo().assertTextContains("地方金库：15")
+   assertEquals(original-15,store.open()!!.campaign!!.countries.getValue("A").treasury)
+   compose.onNodeWithTag("regional-local-invest").performScrollTo().assertIsEnabled().performClick()
+   compose.waitUntil(20000){persisted.get().regionalDevelopment[region]==1}
+   val result=store.open()!!.campaign!!
+   assertEquals(0L,GlobalRegionalFinance.balance(result,region))
+   assertEquals(original-15,result.countries.getValue("A").treasury)
+   compose.onNodeWithTag("regional-remit").performScrollTo().assertIsNotEnabled()
+  }finally{root.deleteRecursively()}
+ }
+
  @Test fun mapSelectionAndCampaignsStayIndependentAcrossModes(){
   val ctx=InstrumentationRegistry.getInstrumentation().targetContext
   val slot=99095;val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
