@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var personName by remember(hash){mutableStateOf("无名君主")};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf("30")};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)};var attackUnits by remember(hash){mutableStateOf<Set<Int>>(emptySet())}
  var era by remember(hash){mutableStateOf("古代")};var year by remember(hash){mutableStateOf("1000")};var newName by remember(hash){mutableStateOf("")}
  var showNeighbors by remember(hash){mutableStateOf(false)}
+ var showMarket by remember(hash){mutableStateOf(false)}
  var showOverview by remember(hash){mutableStateOf(false)}
  var showHistory by remember(hash){mutableStateOf(false)}
  var playing by remember(hash){mutableStateOf(false)}
@@ -55,7 +56,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var showSearch by remember(atlas){mutableStateOf(false)}
  var movingUnit by remember(hash){mutableStateOf<Int?>(null)}
  var moveRegion by remember(hash){mutableStateOf<String?>(null)}
- BackHandler {if(!saving){playing=false;when{showNeighbors->showNeighbors=false;showOverview->showOverview=false;showHistory->showHistory=false;moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ BackHandler {if(!saving){playing=false;when{showMarket->showMarket=false;showNeighbors->showNeighbors=false;showOverview->showOverview=false;showHistory->showHistory=false;moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
@@ -75,7 +76,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   picked=s;val id=owner(s).orEmpty();if(id!=selected){selected=id;if(nearby)focusRevision++}
  }
  fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
- val dialogOpen=showNeighbors||showOverview||showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
+ val dialogOpen=showMarket||showNeighbors||showOverview||showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
  LaunchedEffect(dialogOpen){if(dialogOpen)playing=false}
  LaunchedEffect(hash,playing,speed,dialogOpen){if(playing)while(isActive){delay(1800L/speed);val current=campaign;if(current==null||current.year>=9999){playing=false;break};if(!saving&&!dialogOpen&&playing)change(auto=true){GlobalCampaignEngine.advanceMonth(atlas,current)}}}
  val regionCounts=remember(regionOwner){regionOwner.values.groupingBy{it}.eachCount()}
@@ -103,6 +104,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     TextButton(onClick={showChronicle=true},enabled=!saving){Text("史册与AI")}
     TextButton(onClick={playing=false;showHistory=true},enabled=!saving){Text("疆域回放")}
     TextButton(onClick={playing=false;showOverview=true},enabled=!saving){Text("天下形势")}
+    TextButton(onClick={playing=false;showMarket=true},enabled=!saving){Text("资源市场")}
     TextButton(onClick={change{GlobalStateSuccession.setEnabled(atlas,c,!c.stateSuccession)}},enabled=!saving&&(c.fallenStates.isEmpty()||!c.stateSuccession)){Text(if(c.stateSuccession)"国家兴衰：开" else "国家兴衰：关")}
     TextButton(onClick={change{c.copy(continuousWars=!c.continuousWars)}},enabled=!saving){Text(if(c.continuousWars)"跨月战争：开" else "跨月战争：关")}
     TextButton(onClick={change{GlobalNpcEngine.setAutonomy(c,!c.autonomousWorld)}},enabled=!saving){Text(if(c.autonomousWorld)"自主世界：开" else "自主世界：关")}
@@ -136,6 +138,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   if(neighbors.isEmpty())Text("暂无可确认的陆地邻国")
   LazyColumn(Modifier.heightIn(max=320.dp)){items(neighbors,key={it}){id->OutlinedButton(onClick={showNeighbors=false;nearby=true;selected=id;focusRevision++},modifier=Modifier.fillMaxWidth()){Text(countryName(id)+" · "+(regionCounts[id]?:0)+"区域")}}}
  }},confirmButton={TextButton(onClick={showNeighbors=false}){Text("关闭")}})
+ if(showMarket)campaign?.let{game->GlobalLivingEconomyDialog(atlas,game,focusCountry.ifBlank{game.home},{enabled->change{GlobalLivingEconomy.setEnabled(game,enabled)}}){showMarket=false}}
  if(showOverview)campaign?.let{game->GlobalCountryOverviewDialog(atlas,game,{id->showOverview=false;select(AtlasSelection("country",id))}){showOverview=false}}
  if(showHistory)campaign?.let{game->GlobalTerritoryReplay(atlas,game){showHistory=false}}
  if(showSearch)AlertDialog(onDismissRequest={showSearch=false},title={Text("地图检索")},text={Column(Modifier.fillMaxWidth().heightIn(max=420.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
@@ -399,6 +402,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
        if(pact!=null){Text("盟约有效 · 至${pact.untilYear}年初");TextButton(onClick={change{GlobalAllianceEngine.leave(game,id)}},enabled=!saving){Text("退出盟约")}}
        else{val reason=GlobalAllianceEngine.problem(game,game.home,id);OutlinedButton(onClick={change{GlobalAllianceEngine.sign(game,id)}},enabled=!saving&&reason==null){Text("签订五年盟约 · 双方各15")};if(reason!=null)Text(reason,style=MaterialTheme.typography.bodySmall)}
        Text("盟约禁止双方陆战与海战，不自动参战。",style=MaterialTheme.typography.bodySmall)
+       val protectorate=game.protectorates.firstOrNull{GlobalNpcEngine.pair(it.protector,it.subject)==GlobalNpcEngine.pair(game.home,id)}
+       if(protectorate!=null){Text("保护协议：${countryName(protectorate.protector)}保护${countryName(protectorate.subject)} · 至${protectorate.untilYear}年初");TextButton(onClick={change{GlobalProtectionEngine.leave(game,id)}},enabled=!saving){Text("解除保护关系")}}else{
+        val take=GlobalProtectionEngine.problem(atlas,game,game.home,id);val ask=GlobalProtectionEngine.problem(atlas,game,id,game.home)
+        var protectionChoice by remember(id){mutableStateOf(0)}
+        if(protectionChoice==0){OutlinedButton(onClick={protectionChoice=1},enabled=!saving&&take==null){Text("接纳为保护国")};OutlinedButton(onClick={protectionChoice=2},enabled=!saving&&ask==null){Text("请求该国保护")};if(take!=null&&ask!=null)Text(take,style=MaterialTheme.typography.bodySmall)}else{Text("五年保护协议：属国每年最多缴纳5资金；遭攻击时保护国可拨付10资金。禁止双方交战，不自动出兵。");TextButton(onClick={change{if(protectionChoice==1)GlobalProtectionEngine.sign(atlas,game,id,true)else GlobalProtectionEngine.sign(atlas,game,id,false)};protectionChoice=0},enabled=!saving&&(if(protectionChoice==1)take==null else ask==null)){Text("确认保护协议")};TextButton(onClick={protectionChoice=0}){Text("取消")}}
+       }
       }
       val battleRegion=r?.id?:c?.regionId
       if(battleRegion!=null){val reason=GlobalWarEngine.problem(atlas,game,battleRegion,borders);OutlinedButton(onClick={attackUnits=emptySet();confirmWar=battleRegion;picked=null},enabled=!saving&&reason==null){Text("预览领地争夺")};if(reason!=null)Text(reason,style=MaterialTheme.typography.bodySmall)}

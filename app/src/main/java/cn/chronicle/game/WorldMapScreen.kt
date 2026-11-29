@@ -70,6 +70,11 @@ class MapWebController(private val web:WebView,private val editor:Boolean,privat
  var readySceneId:String="";private set
  private var sending=false
  private var destroyed=false
+ private var nativeDestroyed=false
+ private val ui=android.os.Handler(android.os.Looper.getMainLooper())
+ private var layoutListener:android.view.View.OnLayoutChangeListener?=null
+ val isClosed:Boolean get()=destroyed
+ fun trackLayout(listener:android.view.View.OnLayoutChangeListener){layoutListener=listener;web.addOnLayoutChangeListener(listener)}
  val isEditor:Boolean get()=editor
  val isPageReady:Boolean get()=loaded&&!destroyed&&(if(editor)editorPainted else readyRevision>=0)
  @Volatile var readyRevision:Long=-1;private set
@@ -85,7 +90,7 @@ class MapWebController(private val web:WebView,private val editor:Boolean,privat
    val result=runCatching {JSONObject(raw)}.getOrNull()
    if(result?.optBoolean("ok")!=true){sending=false;dispatcher.reset();loaded=false;error("地图未载入：${result?.optString("error")?:"渲染进程不可用"}。可返回后重开。")}
   }
-  web.postDelayed({if(!destroyed&&sending&&requestToken==token){sending=false;dispatcher.reset();loaded=false;error("地图绘制尚未完成，请返回后重开；可信存档已保留。")}},12000)
+  ui.postDelayed({if(!destroyed&&sending&&requestToken==token){sending=false;dispatcher.reset();loaded=false;error("地图绘制尚未完成，请返回后重开；可信存档已保留。")}},12000)
  }
  private fun rendered(id:String,revision:Long){
   if(destroyed||!pageLoaded)return
@@ -95,7 +100,7 @@ class MapWebController(private val web:WebView,private val editor:Boolean,privat
   web.postVisualStateCallback(revision,object:WebView.VisualStateCallback(){override fun onComplete(requestId:Long){
    if(destroyed||(!editor&&token!=requestToken))return
    web.invalidate();(web.parent as? android.view.View)?.invalidate()
-   web.postOnAnimation {web.postOnAnimation {
+   web.postOnAnimation {if(!destroyed)web.postOnAnimation {
     if(!destroyed&&(editor||token==requestToken)){editorPainted=editor;readySceneId=id;readyRevision=revision;sending=false;visualQueued=false;flush()}
    }}
   }})
@@ -113,13 +118,27 @@ class MapWebController(private val web:WebView,private val editor:Boolean,privat
   if(text.length>1024){rejectedMessages++;return}
   selected(text) // Revalidated against current native world and slot by the screen.
  }
- fun export(ready:(String)->Unit){web.evaluateJavascript("JSON.stringify(ChronicleMap.exportScenario())"){raw->runCatching {val text=org.json.JSONTokener(raw).nextValue() as String;MapValidation.parse(text);text}.onSuccess(ready).onFailure {error("地图导出失败：${it.message}")}}}
- fun importPreview(scene:MapScenario){if(!editor)return;MapValidation.verify(scene);web.evaluateJavascript("ChronicleMap.applyScenario(JSON.parse(${MapBridgePolicy.quoted(SaveJson.encodeToString(scene))}));",null)}
+ fun export(ready:(String)->Unit){if(destroyed)return;web.evaluateJavascript("JSON.stringify(ChronicleMap.exportScenario())"){raw->if(destroyed)return@evaluateJavascript;runCatching {val text=org.json.JSONTokener(raw).nextValue() as String;MapValidation.parse(text);text}.onSuccess(ready).onFailure {error("地图导出失败：${it.message}")}}}
+ fun importPreview(scene:MapScenario){if(!editor||destroyed)return;MapValidation.verify(scene);web.evaluateJavascript("ChronicleMap.applyScenario(JSON.parse(${MapBridgePolicy.quoted(SaveJson.encodeToString(scene))}));",null)}
  fun boundsForTest():String {val p=IntArray(2);web.getLocationOnScreen(p);return JSONObject().put("width",web.width).put("height",web.height).put("x",p[0]).put("y",p[1]).toString()}
  fun evaluateForTest(js:String,ready:(String)->Unit){check(!destroyed);web.evaluateJavascript(js,ready)}
  fun pause(){if(!destroyed)web.onPause()}
  fun resume(){if(!destroyed){web.onResume();if(pageLoaded){sending=false;visualQueued=false;loaded=true;dispatcher.reset();flush()}}}
- fun destroy(){if(destroyed)return;destroyed=true;loaded=false;snapshot=null;dispatcher.reset();web.stopLoading();if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))WebViewCompat.removeWebMessageListener(web,"ChronicleHost");web.webChromeClient=null;web.webViewClient=WebViewClient();web.removeAllViews();web.destroy()}
+ fun destroy(rendererGone:Boolean=false){
+  if(!destroyed){destroyed=true;loaded=false;pageLoaded=false;snapshot=null;dispatcher.reset();requestToken++;ui.removeCallbacksAndMessages(null);layoutListener?.let{web.removeOnLayoutChangeListener(it)};layoutListener=null}
+  if(nativeDestroyed)return
+  if(rendererGone){disposeNative(true);return}
+  // Compose disposal may happen while the native view is still attached. Defer destruction
+  // until the current UI/layout transaction ends; never destroy an attached WebView.
+  ui.post{disposeNative(false)}
+ }
+ private fun disposeNative(rendererGone:Boolean){
+  if(nativeDestroyed)return
+  nativeDestroyed=true;ui.removeCallbacksAndMessages(null)
+  (web.parent as? android.view.ViewGroup)?.removeView(web)
+  if(!rendererGone){web.stopLoading();if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))WebViewCompat.removeWebMessageListener(web,"ChronicleHost");web.webChromeClient=null}
+  web.destroy()
+ }
  companion object {var activeCount=0;private set;fun created(){activeCount++};fun released(){activeCount--}}
 }
 
@@ -139,13 +158,13 @@ private fun createMapWebView(context:android.content.Context,editor:Boolean,erro
    return denied()
   }
   override fun onPageFinished(view:WebView,url:String){if(MapBridgePolicy.trusted(url))control.pageReady()}
-  override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean {control.destroy();error("地图渲染器已释放，请返回后重新打开。游戏存档仍在数据库中。");return true}
+  override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean {android.util.Log.w("ChronicleMap","Renderer exited didCrash=${detail.didCrash()}");control.destroy(rendererGone=true);error("地图渲染器已释放，请返回后重新打开。游戏存档仍在数据库中。");return true}
  }
  web.webChromeClient=object:WebChromeClient(){override fun onConsoleMessage(message:ConsoleMessage):Boolean {android.util.Log.i("ChronicleMap",message.message()+" line="+message.lineNumber());return true};override fun onPermissionRequest(request:PermissionRequest){request.deny()};override fun onGeolocationPermissionsShowPrompt(origin:String,callback:GeolocationPermissions.Callback){callback.invoke(origin,false,false)}}
  if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))WebViewCompat.addWebMessageListener(web,"ChronicleHost",setOf(MapBridgePolicy.ORIGIN)){_,message,origin,main,_->control.receive(message.data?:"",origin,main)}
  else error("系统WebView版本过旧，安全选择通道不可用；请更新Android系统WebView。地图可浏览，地区治理仍可从原生列表打开。")
  var requested=false
- web.addOnLayoutChangeListener {_,left,top,right,bottom,_,_,_,_->if(right>left&&bottom>top){if(!requested){requested=true;web.loadUrl(MapBridgePolicy.PAGE+if(editor)"?editor=1" else "?native=1")}else web.post {if(MapBridgePolicy.trusted(web.url))web.evaluateJavascript("window.dispatchEvent(new Event('resize'));",null)}}}
+ control.trackLayout(android.view.View.OnLayoutChangeListener {_,left,top,right,bottom,_,_,_,_->if(!control.isClosed&&right>left&&bottom>top){if(!requested){requested=true;web.loadUrl(MapBridgePolicy.PAGE+if(editor)"?editor=1" else "?native=1")}else web.post {if(!control.isClosed&&MapBridgePolicy.trusted(web.url))web.evaluateJavascript("window.dispatchEvent(new Event('resize'));",null)}}})
 
  return web to control
 }

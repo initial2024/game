@@ -33,6 +33,7 @@ object GlobalStateSuccession {
    countries=states,wars=after.wars-stopped.toSet(),warHistory=(after.warHistory+history).takeLast(128),
    units=units,marches=after.marches.filter{it.unitId in unitIds},tradePartners=after.tradePartners-fallen,
    alliances=after.alliances.filterNot{it.first in fallen||it.second in fallen},restorationPledges=after.restorationPledges.filterNot{it.donor in fallen},
+   protectorates=after.protectorates.filterNot{it.protector in fallen||it.subject in fallen},market=after.market.filterKeys{it !in fallen},
    seaConflict=after.seaConflict?.takeUnless{it.attacker in fallen||it.defender in fallen},
    seaAccess=after.seaAccess?.takeUnless{it.defender in fallen},
    notes=(after.notes+lost.map{"【天下】${states.getValue(it).name}失去全部领地；国家身份留档，财政与研究暂停。"}).takeLast(32))
