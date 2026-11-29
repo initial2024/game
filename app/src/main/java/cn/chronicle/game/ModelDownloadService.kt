@@ -99,18 +99,17 @@ class ModelDownloadService:Service(){
     for(url in ModelTransfer.urls(spec,source)){
      if(ModelTransfer.paused.get())break
      try{
-      val host=URL(url).host;var offset=if(part.exists())part.length()else 0L
-      if(offset<spec.bytes){
+      val host=URL(url).host;val caller=currentCoroutineContext()
+      val offset=ModelDownloadSegments.complete(if(part.exists())part.length()else 0L,spec.bytes,checkpoint={caller.ensureActive();if(ModelTransfer.paused.get())throw CancellationException("下载已暂停")}){requested->
        val connection=URL(url).openConnection() as HttpURLConnection;ModelTransfer.connection=connection;connection.connectTimeout=20000;connection.readTimeout=20000
-       connection.setRequestProperty("Cache-Control","no-cache");connection.setRequestProperty("Accept-Encoding","identity");if(offset>0)connection.setRequestProperty("Range","bytes=$offset-")
+       connection.setRequestProperty("Cache-Control","no-cache");connection.setRequestProperty("Accept-Encoding","identity");if(requested>0)connection.setRequestProperty("Range","bytes=$requested-")
        try{
         val code=connection.responseCode
         val length=connection.getHeaderField("Content-Length")?.let{it.toLongOrNull()?:error("响应长度无效")}?:-1L
-        val range=ModelDownloadRange.validate(code,offset,spec.bytes,connection.getHeaderField("Content-Range"),length,connection.getHeaderField("Content-Encoding"))
+        val range=ModelDownloadRange.validate(code,requested,spec.bytes,connection.getHeaderField("Content-Range"),length,connection.getHeaderField("Content-Encoding"))
         var chunks=0
-        val caller=currentCoroutineContext()
         connection.inputStream.use {input->
-         offset=ModelDownloadBody.write(part,input,range.start,range.endExclusive,checkpoint={
+         ModelDownloadBody.write(part,input,range.start,range.endExclusive,checkpoint={
           caller.ensureActive();if(ModelTransfer.paused.get())throw CancellationException("下载已暂停")
          },progress={written->if(chunks++%16==0)update("$host · ${written/1048576}/${spec.bytes/1048576}MiB",progress=written.toFloat()/spec.bytes)})
         }
@@ -118,7 +117,6 @@ class ModelDownloadService:Service(){
       }
       if(ModelTransfer.paused.get())break
       require(offset==spec.bytes){"下载未完整，保留断点"};update("正在校验SHA-256",progress=1f)
-      val caller=currentCoroutineContext()
       val digest=ModelManager.hash(part){caller.ensureActive();if(ModelTransfer.paused.get())throw CancellationException("下载校验已暂停")}
       if(digest!=spec.sha256){part.delete();error("完整性校验失败，拒绝安装")}
       if(ModelTransfer.paused.get())break
