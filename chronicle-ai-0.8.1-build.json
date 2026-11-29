@@ -1,0 +1,11 @@
+{
+  "version": "0.8.1",
+  "versionCode": 14,
+  "applicationId": "cn.chronicle.shanhe",
+  "source_sha": "db34134547b203ebf77b199195469e30a9fb038b",
+  "workflow_run_id": "46227575425",
+  "signed": true,
+  "certificate_sha256": "fd1025cdc4d99c82720d6af49812d6b0491c5be03305a086608d97f0615fa768",
+  "apk_sha256": "7bc8e383fdec0b088de23848671b79cfea6c92aee582c50ce41189b96fd661f7",
+  "apk_bytes": 3932920
+}
