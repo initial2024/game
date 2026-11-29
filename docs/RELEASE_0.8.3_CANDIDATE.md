@@ -25,3 +25,7 @@ Do not publish or claim an APK is available until the same-source required jobs 
 ## Optimized model verification
 
 The separate optimized model workflow verifies the pinned patched candidate with baseline Qwen2.5, Qwen3 Dense, and Huihui MoE in independent minified APK emulator runs. Each requires pinned SHA-256 and byte count, actual in-game local response saved in the database, and map recovery after process restart. It uses development signing, publishes reports only, and does not promote or distribute an engine. The current stable signing job remains unchanged.
+
+## 4b259e85 optimized acceptance checkpoint
+
+Run 46261133163 completed successfully for all three independent variants (baseline, dense, moe). Each raw log contains the fixed digest, first-send real local-model response/database marker and process-restart map persistence marker. This is minified x86_64 emulator evidence for that SHA only, not proof of ARM64 execution, actual in-app network transfer, or production signing. c0173ba8 adds a real foreground-download test. The ec874fa4 campaign-storage failure compared independently generated ZIPs with implicit timestamps; deterministic fixture timestamps and a repeat-import campaign persistence assertion address the test defect without weakening raw-byte map identity.

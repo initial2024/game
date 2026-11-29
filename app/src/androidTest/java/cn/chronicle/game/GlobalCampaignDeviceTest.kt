@@ -26,7 +26,7 @@ class GlobalCampaignDeviceTest {
  private fun map():ByteArray{
   val land="""{"type":"FeatureCollection","features":[{"type":"Feature","id":1,"properties":{"cid":"A","name":"测试国"},"geometry":{"type":"Polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]]]}}]}"""
   val city="""{"type":"FeatureCollection","features":[{"type":"Feature","id":1,"properties":{"label":"测试城","c":""},"geometry":{"type":"Point","coordinates":[5,5]}}]}"""
-  return ByteArrayOutputStream().also{out->ZipOutputStream(out).use{z->listOf("country_simple.json" to land,"region_simple.json" to land,"city.json" to city).forEach{(n,s)->z.putNextEntry(ZipEntry(n));z.write(s.toByteArray());z.closeEntry()}}}.toByteArray().also{byteArrayOf(0x41,0x2b,0x57,0x4d).copyInto(it)}
+  return ByteArrayOutputStream().also{out->ZipOutputStream(out).use{z->listOf("country_simple.json" to land,"region_simple.json" to land,"city.json" to city).forEach{(n,s)->z.putNextEntry(ZipEntry(n).apply{time=0L});z.write(s.toByteArray());z.closeEntry()}}}.toByteArray().also{byteArrayOf(0x41,0x2b,0x57,0x4d).copyInto(it)}
  }
  @Test fun isolatedSavesAndVisibleMap(){
   val ctx=InstrumentationRegistry.getInstrumentation().targetContext
@@ -90,10 +90,18 @@ class GlobalCampaignDeviceTest {
    assertEquals(c,store.open()!!.campaign)
    assertTrue(runCatching{store.import(byteArrayOf(1,2,3,4).inputStream())}.isFailure)
    assertEquals(c,store.open()!!.campaign)
-   val custom=store.import(map().inputStream())
+   val originalBytes=map()
+   val custom=store.import(originalBytes.inputStream())
    assertNotEquals(built.hash,custom.hash)
+   val customCampaign=GlobalCampaignEngine.create(custom.atlas,custom.hash,"A","古代",-200,42)
+   store.save(custom.atlas,custom.hash,customCampaign)
    assertEquals(c,store.openBuiltin().campaign)
-   assertEquals(custom.hash,store.import(map().inputStream()).hash)
+   val repeatedBytes=map()
+   assertArrayEquals("Fixture ZIP metadata must be deterministic",originalBytes,repeatedBytes)
+   val reopened=store.import(repeatedBytes.inputStream())
+   assertEquals(custom.hash,reopened.hash)
+   assertEquals(customCampaign,reopened.campaign)
+   assertEquals(customCampaign,store.open()!!.campaign)
   }finally{root.deleteRecursively()}
  }
 
