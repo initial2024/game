@@ -15,6 +15,7 @@ on:
       - 'scripts/run-device-tests.sh'
       - 'scripts/patch_qwen3moe_tied_output.py'
       - 'scripts/test_patch_qwen3moe_tied_output.py'
+      - 'scripts/prepare-pinned-engine.sh'
       - 'scripts/gradle-network-retry.sh'
   workflow_dispatch:
 permissions:
@@ -40,17 +41,8 @@ jobs:
         with:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
-      - name: Fetch immutable upstream engine
-        run: |
-          git init "$RUNNER_TEMP/chronicle-llama"
-          git -C "$RUNNER_TEMP/chronicle-llama" fetch --depth=1 https://github.com/ggml-org/llama.cpp.git bc098c3cf0aac93e57e9bda9d95e2456acf88894
-          git -C "$RUNNER_TEMP/chronicle-llama" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/chronicle-llama" rev-parse HEAD)" = bc098c3cf0aac93e57e9bda9d95e2456acf88894
-          grep -q LLM_ARCH_QWEN3MOE "$RUNNER_TEMP/chronicle-llama/src/llama-arch.cpp"
-          python3 scripts/test_patch_qwen3moe_tied_output.py
-          python3 scripts/patch_qwen3moe_tied_output.py "$RUNNER_TEMP/chronicle-llama"
-          git -C "$RUNNER_TEMP/chronicle-llama" diff --check
-          git -C "$RUNNER_TEMP/chronicle-llama" diff -- src/llama-model.cpp
+      - name: Prepare pinned Qwen3 and MoE engine
+        run: bash scripts/prepare-pinned-engine.sh
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
       - name: Build actual minified candidate (development signing only)
         run: bash scripts/gradle-network-retry.sh "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" -Pchronicle.testRelease=true :core:test :app:assembleRelease :app:assembleReleaseAndroidTest --stacktrace

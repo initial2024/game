@@ -44,9 +44,11 @@ class OnlineModelTransferTest {
    try{if(n!=null&&n.isEnabled&&n.visibleBounds.height()>8){n.click();return}}catch(_:StaleObjectException){}
    if(scroll){
     val down=attempts%24<12
-    val top=device.displayHeight/4
-    val bottom=device.displayHeight*3/4
-    device.swipe(device.displayWidth/2,if(down)bottom else top,device.displayWidth/2,if(down)top else bottom,12)
+    val bounds=try{node(By.res("model-center-scroll"))?.visibleBounds}catch(_:StaleObjectException){null}
+    val top=bounds?.let{it.top+it.height()/5}?:device.displayHeight/4
+    val bottom=bounds?.let{it.bottom-it.height()/5}?:device.displayHeight*3/4
+    val x=bounds?.centerX()?:device.displayWidth/2
+    if(bottom-top>20)device.swipe(x,if(down)bottom else top,x,if(down)top else bottom,12)
    }
    attempts++
    SystemClock.sleep(250)
@@ -75,6 +77,7 @@ class OnlineModelTransferTest {
    tag("nav-3")
    click(By.text("模型"))
    click(By.text("搜索、下载与管理模型"),true)
+   waitFor(15000,"model-center-visible"){node(By.res("model-center-scroll"))!=null}
    tag("model-choice-"+spec.sha256.take(12),true)
    fun consent(){
     checkNode("model-install-confirm","consent-required"){!it.isEnabled}

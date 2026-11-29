@@ -15,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.chronicle.core.*
@@ -362,12 +364,12 @@ class ModelManager(private val app:Context) {
  else Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text("本地 AI 模型",style=MaterialTheme.typography.titleMedium);Text(state.status,style=MaterialTheme.typography.bodySmall);Button(onClick={open=true},modifier=Modifier.fillMaxWidth()){Text("搜索、下载与管理模型")}}}
  LaunchedEffect(open){if(open)manager.refreshInstalled()}
  if(open) androidx.compose.ui.window.Dialog(onDismissRequest={open=false;manager.cancelSearch()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
-  Surface(Modifier.fillMaxSize()){Column(Modifier.fillMaxSize().imePadding().padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+  Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId=true }){Column(Modifier.fillMaxSize().imePadding().padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Row{Text("离线模型中心",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge);TextButton(onClick={open=false;manager.cancelSearch()}){Text("完成")}}
    Text(state.status,style=MaterialTheme.typography.labelSmall,maxLines=3,modifier=Modifier.testTag("model-download-status"))
    if(state.working){if(state.loading){LinearProgressIndicator(modifier=Modifier.fillMaxWidth());TextButton(onClick={vm.cancelAi();manager.cancel()}){Text("取消加载")}}else{LinearProgressIndicator(progress={state.progress},modifier=Modifier.fillMaxWidth());TextButton(onClick={manager.pauseDownload()},modifier=Modifier.testTag("model-download-pause")){Text("暂停下载")}}}
    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()){listOf("推荐","模型库","设置").forEachIndexed {i,t->SegmentedButton(selected=section==i,onClick={section=i},shape=SegmentedButtonDefaults.itemShape(i,3)){Text(t)}}}
-   Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+   Column(Modifier.weight(1f).testTag("model-center-scroll").verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
     when(section){
      0->{Text(manager.deviceText());Text(advice.text)
       advice.model?.let {spec->Button(onClick={propose(spec)},enabled=!state.working){Text("推荐：${spec.label} · ${spec.bytes/1048576} MiB")}}

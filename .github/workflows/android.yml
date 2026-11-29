@@ -51,9 +51,13 @@ jobs:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Prepare pinned Qwen3 and MoE engine
+        run: bash scripts/prepare-pinned-engine.sh
       - name: Verify Android test suite entrypoints
         run: bash scripts/check-android-suites.sh
-      - run: bash scripts/gradle-network-retry.sh :core:test :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace
+      - run: bash scripts/gradle-network-retry.sh "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" :core:test :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace
+      - name: Audit candidate ARM64 native libraries
+        run: python3 scripts/audit-arm64-apk.py app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -176,6 +180,8 @@ jobs:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Prepare pinned Qwen3 and MoE engine
+        run: bash scripts/prepare-pinned-engine.sh
       - name: Require final engine promotion before signing
         run: |
           echo 'BLOCKED_0_8_3_ENGINE_PROMOTION_AND_ARM64_DEVICE_EVIDENCE_REQUIRED'
@@ -190,7 +196,7 @@ jobs:
           printf '%s' "$CHRONICLE_KEYSTORE_BASE64" | base64 -d > "$CHRONICLE_KEYSTORE"
           chmod 600 "$CHRONICLE_KEYSTORE"
       - name: Build pinned-identity ARM64 release
-        run: bash scripts/gradle-network-retry.sh :app:assembleRelease
+        run: bash scripts/gradle-network-retry.sh "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" :app:assembleRelease
       - name: Verify certificate, package, version and ABI
         shell: bash
         run: |
@@ -261,7 +267,9 @@ jobs:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
-      - run: bash scripts/gradle-network-retry.sh -Pchronicle.testRelease=true :app:assembleRelease :app:assembleReleaseAndroidTest
+      - name: Prepare pinned Qwen3 and MoE engine
+        run: bash scripts/prepare-pinned-engine.sh
+      - run: bash scripts/gradle-network-retry.sh "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" -Pchronicle.testRelease=true :app:assembleRelease :app:assembleReleaseAndroidTest
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
