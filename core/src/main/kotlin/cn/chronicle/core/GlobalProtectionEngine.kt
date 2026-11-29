@@ -36,9 +36,15 @@ object GlobalProtectionEngine {
  fun leave(c:GlobalCampaign,other:String):GlobalCampaign{
   GlobalLifeEngine.requireGovern(c)
   val p=c.protectorates.firstOrNull{GlobalNpcEngine.pair(it.protector,it.subject)==GlobalNpcEngine.pair(c.home,other)}?:error("保护协议不存在")
-  return c.copy(protectorates=c.protectorates-p,notes=(c.notes+"【外交】解除保护协议。").takeLast(32))
+  return c.copy(protectorates=c.protectorates-p,annualDefenseClaims=c.annualDefenseClaims-p,notes=(c.notes+"【外交】解除保护协议。").takeLast(32))
  }
- internal fun expire(c:GlobalCampaign)=c.copy(protectorates=c.protectorates.filter{it.untilYear>c.year})
+ internal fun expire(c:GlobalCampaign)=c.copy(protectorates=c.protectorates.filter{it.untilYear>c.year},annualDefenseClaims=c.annualDefenseClaims.filter{it.untilYear>c.year})
+ /** Record only a defensive conflict observed during an active pact, never infer a direction from an unordered pair. */
+ internal fun rememberDefense(c:GlobalCampaign):GlobalCampaign{
+  val defenders=c.wars.map{it.defender}.toSet()+listOfNotNull(c.seaConflict?.defender)
+  val claims=(c.annualDefenseClaims+c.protectorates.filter{it.untilYear>c.year&&it.subject in defenders}).distinct()
+  return if(claims==c.annualDefenseClaims)c else c.copy(annualDefenseClaims=claims)
+ }
  /** Settle the elapsed fiscal year before expiration and before resolving its pending wars. */
  internal fun settle(c:GlobalCampaign,closingYear:Int=c.year):GlobalCampaign{
   require(closingYear==c.year||closingYear==c.year-1)
@@ -51,11 +57,11 @@ object GlobalProtectionEngine {
   for(p in c.protectorates.sortedBy{it.subject}){
    if(p.untilYear<=closingYear||p.protector in c.fallenStates||p.subject in c.fallenStates)continue
    if(transfer(p.subject,p.protector,tribute,20))paid+=tribute
-   val defending=c.wars.any{it.defender==p.subject}||c.seaConflict?.defender==p.subject
+   val defending=p in c.annualDefenseClaims||c.wars.any{it.defender==p.subject}||c.seaConflict?.defender==p.subject
    if(defending&&transfer(p.protector,p.subject,defenseGrant,50))aid+=defenseGrant
   }
-  if(paid==0L&&aid==0L)return c
-  return c.copy(countries=states.toMap(),notes=(c.notes+"【外交】保护关系年度贡金$paid，防御补助$aid。").takeLast(32))
+  if(paid==0L&&aid==0L)return c.copy(annualDefenseClaims=emptyList())
+  return c.copy(countries=states.toMap(),annualDefenseClaims=emptyList(),notes=(c.notes+"【外交】保护关系年度贡金$paid，防御补助$aid。").takeLast(32))
  }
  internal fun advance(atlas:GlobalAtlas,c:GlobalCampaign,blocked:Set<Pair<String,String>>):GlobalCampaign{
   // New NPC pacts begin after the elapsed year has been settled; no second transfer.
@@ -74,6 +80,7 @@ object GlobalProtectionEngine {
  }
  fun verify(c:GlobalCampaign){
   val p=c.protectorates
+  require(c.annualDefenseClaims.size<=48&&c.annualDefenseClaims.distinct().size==c.annualDefenseClaims.size&&c.annualDefenseClaims.all{it in p})
   require(p.size<=48&&p.map{it.subject}.distinct().size==p.size&&p.groupingBy{it.protector}.eachCount().values.all{it<=3})
   require(p.map{it.subject}.toSet().intersect(p.map{it.protector}.toSet()).isEmpty())
   require(p.all{it.protector!=it.subject&&it.protector in c.countries&&it.subject in c.countries&&it.protector !in c.fallenStates&&it.subject !in c.fallenStates&&it.untilYear>c.year&&it.untilYear<=9999&&c.wars.none{w->GlobalNpcEngine.pair(w.attacker,w.defender)==GlobalNpcEngine.pair(it.protector,it.subject)}})

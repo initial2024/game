@@ -8,7 +8,7 @@ object GlobalConflictYear {
   (c.annualConflicts.map{it.first to it.second}+c.wars.map{GlobalNpcEngine.pair(it.attacker,it.defender)}+listOfNotNull(c.seaConflict?.let{GlobalNpcEngine.pair(it.attacker,it.defender)})).toSet()
  fun remember(c:GlobalCampaign):GlobalCampaign{
   val pairs=pairs(c).sortedWith(compareBy<Pair<String,String>>{it.first}.thenBy{it.second})
-  return c.copy(annualConflicts=pairs.map{GlobalConflictPair(it.first,it.second)},annualContested=c.annualContested+c.wars.map{it.target})
+  return GlobalProtectionEngine.rememberDefense(c.copy(annualConflicts=pairs.map{GlobalConflictPair(it.first,it.second)},annualContested=c.annualContested+c.wars.map{it.target}))
  }
  fun verify(atlas:GlobalAtlas,c:GlobalCampaign){
   val ids=atlas.regions.map{it.id}.toSet()

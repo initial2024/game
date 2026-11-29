@@ -83,4 +83,39 @@ class GlobalProtectionEconomyTest{
   assertEquals(995L,reserved.countries.getValue("b").treasury)
  }
 
+ @Test fun endedDefensiveConflictQualifiesOnceAndSurvivesSave(){
+  val pact=GlobalProtectionEngine.sign(atlas,game(),"b",true)
+  val observed=GlobalConflictYear.remember(pact.copy(wars=listOf(GlobalWar("c","b","rc",1000))))
+  assertEquals(pact.protectorates,observed.annualDefenseClaims)
+  val ended=observed.copy(wars=emptyList())
+  val restored=SaveJson.decodeFromString(GlobalCampaign.serializer(),SaveJson.encodeToString(GlobalCampaign.serializer(),ended))
+  assertEquals(ended,restored)
+  GlobalCampaignEngine.verify(atlas,restored,hash)
+  val paid=GlobalProtectionEngine.settle(restored.copy(year=1001),closingYear=1000)
+  assertEquals(995L,paid.countries.getValue("a").treasury)
+  assertEquals(1005L,paid.countries.getValue("b").treasury)
+  assertTrue(paid.annualDefenseClaims.isEmpty())
+  val next=GlobalProtectionEngine.settle(paid.copy(year=1002),closingYear=1001)
+  assertEquals(1000L,next.countries.getValue("a").treasury)
+  assertEquals(1000L,next.countries.getValue("b").treasury)
+ }
+ @Test fun offensiveWarAndNewPactDoNotInheritDefenseClaim(){
+  val pact=GlobalProtectionEngine.sign(atlas,game(),"b",true)
+  val offensive=GlobalConflictYear.remember(pact.copy(wars=listOf(GlobalWar("b","c","rd",1000))))
+  assertTrue(offensive.annualDefenseClaims.isEmpty())
+  val defense=GlobalConflictYear.remember(pact.copy(wars=listOf(GlobalWar("c","b","rc",1000)))).copy(wars=emptyList())
+  val released=GlobalProtectionEngine.leave(defense,"b")
+  assertTrue(released.annualDefenseClaims.isEmpty())
+  val signedAgain=GlobalProtectionEngine.sign(atlas,released,"b",true)
+  assertTrue(signedAgain.annualDefenseClaims.isEmpty())
+  assertEquals(1005L,GlobalProtectionEngine.settle(signedAgain).countries.getValue("a").treasury)
+ }
+ @Test fun defenseLedgerRejectsUnrelatedOrDuplicatePacts(){
+  val pact=GlobalProtectionEngine.sign(atlas,game(),"b",true)
+  assertFailsWith<IllegalArgumentException>{GlobalProtectionEngine.verify(pact.copy(annualDefenseClaims=listOf(GlobalProtectorate("a","c",1005))))}
+  assertFailsWith<IllegalArgumentException>{GlobalProtectionEngine.verify(pact.copy(annualDefenseClaims=pact.protectorates+pact.protectorates))}
+  val oldJson=kotlinx.serialization.json.JsonObject((SaveJson.parseToJsonElement(SaveJson.encodeToString(GlobalCampaign.serializer(),pact)) as kotlinx.serialization.json.JsonObject).filterKeys{it!="annualDefenseClaims"}).toString()
+  assertTrue(SaveJson.decodeFromString(GlobalCampaign.serializer(),oldJson).annualDefenseClaims.isEmpty())
+ }
+
 }

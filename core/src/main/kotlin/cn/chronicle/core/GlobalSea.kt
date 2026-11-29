@@ -42,7 +42,7 @@ object GlobalSeaEngine {
   val protection=GlobalProtectionEngine.attackProblem(c,pair.first,pair.second);require(protection==null){protection.orEmpty()}
   require((c.diplomacy[pair.second]?:50)<80){"友好关系不允许海上争端"}
   require(c.wars.none{it.attacker in listOf(pair.first,pair.second)||it.defender in listOf(pair.first,pair.second)}){"相关国家已有陆地战事"}
-  return note(c.copy(seaConflict=GlobalSeaConflict(route,pair.first,pair.second,c.year),countries=c.countries+(c.home to n.copy(treasury=n.treasury-30)),diplomacy=c.diplomacy+(pair.second to 0)),"【海战】模拟舰队争端已动员，下一年结算。")
+  return note(GlobalConflictYear.remember(c.copy(seaConflict=GlobalSeaConflict(route,pair.first,pair.second,c.year),countries=c.countries+(c.home to n.copy(treasury=n.treasury-30)),diplomacy=c.diplomacy+(pair.second to 0))),"【海战】模拟舰队争端已动员，下一年结算。")
  }
  fun advance(atlas:GlobalAtlas,c:GlobalCampaign,blockedTradePairs:Set<Pair<String,String>> = emptySet()):GlobalCampaign{
   var x=c;val conflict=c.seaConflict
