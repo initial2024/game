@@ -54,7 +54,7 @@ object GlobalIndependenceEngine{
   val population=(old.population*group.size/count).coerceIn(1,old.population-1)
   val treasury=old.treasury*group.size/count
   val name=(regionData.sourceName.ifBlank{region}.take(100)+"独立国").take(120)
-  val fresh=GlobalCountryState(name,population,treasury,tax=old.tax,stability=50,prosperity=old.prosperity,technology=old.technology.toMap())
+  val fresh=GlobalCountryState(name,population,treasury,tax=old.tax,stability=50,prosperity=old.prosperity,technology=old.technology.toMap(),identity=old.identity?.let{GlobalEraSociety.forNewState(c.era,c.seed,id)})
   val result=c.copy(countries=c.countries+(parent to old.copy(population=old.population-population,treasury=old.treasury-treasury))+(id to fresh),
    dynamicCountries=c.dynamicCountries+(id to GlobalFoundedState(parent,region,c.year,c.month,group-region)),
    warOwners=c.warOwners+group.associateWith{id},regionOwners=c.regionOwners-group,

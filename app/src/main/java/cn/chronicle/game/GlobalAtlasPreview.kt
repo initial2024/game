@@ -44,6 +44,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var showGuide by remember(hash){mutableStateOf(false)}
  var appointFirst by remember(hash){mutableStateOf(false)}
  var randomSeed by remember(hash){mutableStateOf<Long?>(kotlin.random.Random.nextLong())}
+ var adaptNames by remember(hash){mutableStateOf(preset==null)}
+ var confirmEraAdapt by remember(hash){mutableStateOf(false)}
  var showImportMap by remember(hash){mutableStateOf(false)}
  var showSetup by remember(hash){mutableStateOf(false)}
  var showSettings by remember(hash){mutableStateOf(false)}
@@ -81,7 +83,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var unitName by remember(hash){mutableStateOf("镇远营")}
  var stationSearch by remember(hash){mutableStateOf("")}
  var moveRegion by remember(hash){mutableStateOf<String?>(null)}
- BackHandler {if(!saving&&!mapLoading){playing=false;when{showImportMap->showImportMap=false;showSetup->showSetup=false;showSettings->showSettings=false;showControls->showControls=false;showGuide->showGuide=false;showConstruction->{showConstruction=false;manageTarget=null;appointFirst=false};showMapOptions->showMapOptions=false;showEvents->showEvents=false;showMarket->showMarket=false;showNeighbors->showNeighbors=false;showOverview->showOverview=false;showHistory->showHistory=false;pickingStation->{pickingStation=false;showUnits=true;failure=""};moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
+ BackHandler {if(!saving&&!mapLoading){playing=false;when{confirmEraAdapt->confirmEraAdapt=false;showImportMap->showImportMap=false;showSetup->showSetup=false;showSettings->showSettings=false;showControls->showControls=false;showGuide->showGuide=false;showConstruction->{showConstruction=false;manageTarget=null;appointFirst=false};showMapOptions->showMapOptions=false;showEvents->showEvents=false;showMarket->showMarket=false;showNeighbors->showNeighbors=false;showOverview->showOverview=false;showHistory->showHistory=false;pickingStation->{pickingStation=false;showUnits=true;failure=""};moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
  var selected by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
@@ -105,8 +107,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    if(target!=null&&regionOwner[target]==game.home&&game.units.any{it.id==unit&&it.owner==game.home&&it.region!=target}){if(GlobalMarchEngine.locked(game,unit))failure="该编制已受命"else if(GlobalMarchEngine.route(atlas,game,unit,target,borders).isEmpty())failure="没有连续的本国陆地通路"else{moveRegion=target;failure=""}}else if(target!=null&&regionOwner[target]!=game.home){val reason=GlobalWarEngine.problem(atlas,game,target,borders)?:GlobalWarEngine.unitProblem(atlas,game,target,unit,borders);if(reason==null){attackUnits=setOf(unit);confirmWar=target;movingUnit=null;failure=""}else failure=reason}else failure="请选择另一处本国驻地或相邻外国领地";return}
   picked=s;val id=owner(s).orEmpty();if(id!=selected){selected=id;if(nearby)focusRevision++}
  }
- fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
- val dialogOpen=mapLoading||pickingStation||showGuide||showConstruction||showImportMap||showSetup||showSettings||showControls||showMapOptions||showEvents||showMarket||showNeighbors||showOverview||showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
+ val eraPreview=remember(atlas,era,randomSeed,adaptNames){GlobalEraSociety.preview(atlas,era,randomSeed?:hash.take(15).toLong(16),adaptNames)}
+ val previewLabels=remember(eraPreview){eraPreview.mapValues{it.value.name}}
+ fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:previewLabels[id]?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
+ val dialogOpen=mapLoading||confirmEraAdapt||pickingStation||showGuide||showConstruction||showImportMap||showSetup||showSettings||showControls||showMapOptions||showEvents||showMarket||showNeighbors||showOverview||showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
  LaunchedEffect(dialogOpen){if(dialogOpen)playing=false}
  LaunchedEffect(hash,playing,speed,dialogOpen){if(playing)while(isActive){delay(1800L/speed);val current=campaign;if(current==null||current.year>=9999){playing=false;break};if(!saving&&!dialogOpen&&playing)change(auto=true){GlobalCampaignEngine.advanceMonth(atlas,current)}}}
  val regionCounts=remember(regionOwner){regionOwner.values.groupingBy{it}.eachCount()}
@@ -141,7 +145,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   if(pickingStation)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("地图选址：点击本国地区或城市",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium);TextButton(onClick={pickingStation=false;showUnits=true;failure=""}){Text("取消选址")}}
   if(movingUnit!=null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("点本国安排分段行军 · 点外国预览争夺",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium);TextButton(onClick={movingUnit=null;moveRegion=null}){Text("取消调防")}}
   Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.medium).onSizeChanged{mapSize=it}){
-   AtlasMapSurface(atlas,regionOwner,home,selected,showCities,showUnitMarkers,campaign?.wars?.map{it.target}?.toSet().orEmpty(),campaign?.units.orEmpty(),camera,::select,Modifier.fillMaxSize(),campaign,layer,showNames,movingUnit,focusBounds,if(nearby)focusCountry else "",focusRevision)
+   AtlasMapSurface(atlas,regionOwner,home,selected,showCities,showUnitMarkers,campaign?.wars?.map{it.target}?.toSet().orEmpty(),campaign?.units.orEmpty(),camera,::select,Modifier.fillMaxSize(),campaign,layer,showNames,movingUnit,focusBounds,if(nearby)focusCountry else "",focusRevision,countryLabels=previewLabels)
    Surface(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(8.dp),color=Color(0xE921323B),shape=MaterialTheme.shapes.medium){
     Column(horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally){
      Text("北 ↑",color=Color.White,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(top=5.dp))
@@ -174,6 +178,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   if(onImportMap!=null)OutlinedButton(onClick={showControls=false;showImportMap=true},enabled=!saving&&!mapLoading,modifier=Modifier.fillMaxWidth()){Text("导入自定义地图")}
   if(c.powerFantasy)OutlinedButton(onClick={showControls=false;showPerks=true},modifier=Modifier.fillMaxWidth(),enabled=!saving){Text("爽文特权设置")}
  }},confirmButton={TextButton(onClick={showControls=false}){Text("关闭")}})}
+ if(confirmEraAdapt)campaign?.let{game->AlertDialog(onDismissRequest={confirmEraAdapt=false},title={Text("为现有纪年生成时代国情")},text={Text("按${game.era}补全尚未生成的政体、思想和治理资料，替换仍使用原图名称的国家。手动更名、疆域、资金、人物、历史及已有制度保留。生成后按新制度结算年度行政成本与税收稳定性。")},confirmButton={TextButton(onClick={change{GlobalEraSociety.apply(atlas,game,true)};confirmEraAdapt=false},enabled=!saving&&GlobalLifeEngine.canGovern(game)){Text("确认生成")}},dismissButton={TextButton(onClick={confirmEraAdapt=false}){Text("取消")}})}
  if(showGuide)GlobalGuideDialog(atlas,campaign,saving,{action->
   showGuide=false
   when(action){
@@ -196,6 +201,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    Row(Modifier.horizontalScroll(rememberScrollState())){GlobalCampaignEngine.eras.forEach{e->FilterChip(era==e,{era=e},label={Text(e)},enabled=!saving)}}
    OutlinedTextField(year,{year=it.take(6)},label={Text("开局年份（公元前用负数）")},singleLine=true,enabled=!saving)
   }
+  if(preset==null){ChronicleRuleSwitch("按时代重生成架空国名",adaptNames,!saving){adaptNames=it};Text("地图形状、国家ID与地区归属不变。原始国名可用于搜索。",style=MaterialTheme.typography.bodySmall)}
+  eraPreview[home]?.let{p->Text("${p.name} · ${p.identity.institution} · ${p.identity.thought}");Text("统治者称谓：${p.identity.rulerTitle} · ${p.identity.economicFocus}",style=MaterialTheme.typography.bodySmall)}
   GlobalPersonFields(personName,{personName=it},personRole,{personRole=it},personAge,{personAge=it})
   OutlinedButton(onClick={val seed=kotlin.random.Random.nextLong();randomSeed=seed;personName=GlobalAppointments.name(seed);personAge=kotlin.random.Random.nextInt(18,66).toString()},enabled=!saving){Text("随机生成人物与地区资源")}
   TextButton(onClick={atlas.regions.map{it.sourceOwner}.distinct().randomOrNull()?.let{home=it}},enabled=!saving){Text("随机选择本国")}
@@ -205,7 +212,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
  }},confirmButton={TextButton(onClick={
   val id=home;val e=era;val y=year.toInt();val name=personName.trim();val role=personRole;val age=personAge.toInt();val chosen=rules
-  change{chosen.apply(atlas,GlobalCampaignEngine.create(atlas,hash,id,e,y,randomSeed?:hash.take(15).toLong(16),powerFantasy,name,role,age))}
+  val seed=randomSeed?:hash.take(15).toLong(16);val rename=adaptNames
+  change{chosen.apply(atlas,GlobalEraSociety.apply(atlas,GlobalCampaignEngine.create(atlas,hash,id,e,y,seed,powerFantasy,name,role,age),rename))}
  },enabled=!saving&&home in countries&&year.toIntOrNull()?.let{it in -5000..3000}==true&&GlobalLifeEngine.nameValid(personName.trim())&&personAge.toIntOrNull()?.let{it in 18..65}==true){Text(if(powerFantasy)"开启爽文纪年"else"开启全球纪年")}},dismissButton={TextButton(onClick={showSetup=false},enabled=!saving){Text("取消")}})
  if(showSettings)campaign?.let{c->AlertDialog(onDismissRequest={if(!saving)showSettings=false},title={Text("统一世界设置")},text={Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
   GlobalScenarioRuleFields(rules,!saving,c.fallenStates.isEmpty()){rules=it}
@@ -240,8 +248,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   if(tab=="地区")Text("最多显示200个匹配地区；输入名称、ID或所属国家缩小范围。",style=MaterialTheme.typography.bodySmall)
   if(tab=="城市"&&selected.isNotBlank())TextButton(onClick={selected=""}){Text("搜索全部城市")}
   LazyColumn(Modifier.heightIn(max=300.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
-   if(tab=="国家")items((campaign?.countries?.keys?:countries.keys).filter{countryName(it).contains(query,true)||it.contains(query,true)}.sortedBy{countryName(it)},key={it}){id->
-    OutlinedButton(onClick={showSearch=false;select(AtlasSelection("country",id))},modifier=Modifier.fillMaxWidth().testTag("global-atlas-country-$id")){Column(Modifier.weight(1f)){Text(countryName(id));Text("${regionCounts[id]?:0}区域 · ${cityCounts[id]?:0}城市",style=MaterialTheme.typography.labelSmall)}}
+   if(tab=="国家")items((campaign?.countries?.keys?:countries.keys).filter{countryName(it).contains(query,true)||it.contains(query,true)||countries[it]?.sourceName?.contains(query,true)==true}.sortedBy{countryName(it)},key={it}){id->
+    OutlinedButton(onClick={showSearch=false;select(AtlasSelection("country",id))},modifier=Modifier.fillMaxWidth().testTag("global-atlas-country-$id")){Column(Modifier.weight(1f)){Text(countryName(id));countries[id]?.sourceName?.takeIf{it!=countryName(id)}?.let{Text("原图：$it",style=MaterialTheme.typography.labelSmall)};Text("${regionCounts[id]?:0}区域 · ${cityCounts[id]?:0}城市",style=MaterialTheme.typography.labelSmall)}}
    }else if(tab=="地区")items(atlas.regions.asSequence().filter{it.sourceName.contains(query,true)||it.id.contains(query,true)||countryName(regionOwner[it.id]).contains(query,true)}.sortedWith(compareBy<AtlasRegion>{it.sourceName}.thenBy{it.id}).take(200).toList(),key={it.id}){region->
     OutlinedButton(onClick={showSearch=false;select(AtlasSelection("region",region.id))},modifier=Modifier.fillMaxWidth().testTag("global-atlas-region-${region.id}")){Column(Modifier.weight(1f)){Text(region.sourceName.ifBlank{region.id});Text("当前归属：${countryName(regionOwner[region.id])}",style=MaterialTheme.typography.labelSmall)}}
    }else items(atlas.cities.filter{(selected.isEmpty()||regionOwner[it.regionId]==selected)&&(it.name.contains(query,true)||it.id.contains(query,true))}.sortedBy{it.name},key={it.id}){c->
@@ -474,6 +482,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
      if((regionCounts[id]?:0)>0)Button(onClick={home=id;picked=null;showSetup=true},enabled=!saving){Text("选择本国并设置开局")}
     }else{
      val n=game.countries.getValue(id)
+     if(s.kind=="country"){
+      countries[id]?.sourceName?.takeIf{it!=n.name}?.let{Text("原图国名：$it",style=MaterialTheme.typography.bodySmall)}
+      n.identity?.let{p->Text("政权：${p.institution} · 思想：${p.thought}",style=MaterialTheme.typography.titleSmall);Text("${p.rulerTitle}："+(if(id==game.home&&GlobalLifeEngine.canGovern(game))game.actor?.name?:p.leader else p.leader));Text("经济取向：${p.economicFocus} · 税率超过${p.taxTolerance}%时稳定度下降 · 年度行政支出增加${p.administrationCost}",style=MaterialTheme.typography.bodySmall)}
+      if(id==game.home&&preset==null&&game.countries.values.any{it.identity==null})OutlinedButton(onClick={picked=null;confirmEraAdapt=true},enabled=!saving&&GlobalLifeEngine.canGovern(game)){Text("为已有纪年生成时代国情")}
+     }
      game.dynamicCountries[id]?.let{founded->Text("新建国家 · ${founded.year}年${founded.month+1}月独立 · 原属 ${countryName(founded.parent)}",style=MaterialTheme.typography.bodySmall)}
      if(id in game.fallenStates)Text("亡国状态 · 财政与研究暂停，历史身份保留。",style=MaterialTheme.typography.bodySmall) else if((regionCounts[id]?:0)==0)Text("当前无归属领地；国家身份及既有记录保留。",style=MaterialTheme.typography.bodySmall)
      TextButton(onClick={chatSite=if(c!=null)"city:"+c.id else if(r!=null)"region:"+r.id else null;picked=null;chatCountry=id},enabled=!saving&&id !in game.fallenStates){Text("与虚构人物交谈")}

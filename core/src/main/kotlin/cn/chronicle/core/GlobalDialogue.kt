@@ -22,8 +22,9 @@ object GlobalDialogue {
   val seed=c.seed xor identity.fold(0L){acc,v->acc*1000003L+v.hashCode()}
   val name=official?.name?:GlobalAppointments.name(seed)
   val key=MessageDigest.getInstance("SHA-256").digest((listOf(c.actor?.id?.toString()?:"0")+identity).joinToString(""){v->"${v.length}:$v"}.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
+  val political=n.identity?.let{"；政体${it.institution}，思想${it.thought}，经济${it.economicFocus}"}?:""
   val localFacts=if(official==null)""else"；能力${official.ability}，忠诚${official.loyalty}"
-  return GlobalRoleCard(country,role,"架空${c.era}，${c.year}年；${n.name.take(60)}的虚构$role，姓名$name；$facts$localFacts",name,key,c.conversations[key].orEmpty(),localSite)
+  return GlobalRoleCard(country,role,"架空${c.era}，${c.year}年；${n.name.take(60)}的虚构$role，姓名$name；$facts$localFacts$political",name,key,c.conversations[key].orEmpty(),localSite)
  }
  fun append(c:GlobalCampaign,card:GlobalRoleCard,question:String,reply:String,source:String):GlobalCampaign{
   val current=GlobalDialogue.card(c,card.country,card.role,card.site)
