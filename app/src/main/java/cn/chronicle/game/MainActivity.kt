@@ -222,13 +222,14 @@ class MainActivity:ComponentActivity() {
  }
 }
 @Composable private fun WorldPage(w:World,slot:Int,vm:GameViewModel,ask:(Command)->Unit,requestedRegion:Int=-1,onRegionConsumed:()->Unit={}) {
- var showMap by rememberSaveable {mutableStateOf(false)}
- var area by rememberSaveable {mutableIntStateOf(0)};var section by rememberSaveable {mutableIntStateOf(0)}
- var regionGroup by rememberSaveable {mutableStateOf("府县")}
+ // A new regional save must not inherit another slot's open map dialog or selected region.
+ var showMap by rememberSaveable(slot) {mutableStateOf(false)}
+ var area by rememberSaveable(slot) {mutableIntStateOf(0)};var section by rememberSaveable(slot) {mutableIntStateOf(0)}
+ var regionGroup by rememberSaveable(slot) {mutableStateOf("府县")}
  LaunchedEffect(requestedRegion){if(requestedRegion in w.regions.indices){area=requestedRegion;section=0;regionGroup="府县";showMap=false;onRegionConsumed()}}
  if(showMap){androidx.compose.ui.window.Dialog(onDismissRequest={showMap=false},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){Surface(Modifier.fillMaxSize()){WorldMapScreen(w,slot,{showMap=false},ask,{area=it;section=0;regionGroup="府县";showMap=false})}}}
  Page {
-  OutlinedButton(onClick={showMap=true},modifier=Modifier.fillMaxWidth()){Text("打开世界舆图")}
+  OutlinedButton(onClick={showMap=true},modifier=Modifier.fillMaxWidth().testTag("regional-open-map")){Text("打开世界舆图")}
   Text("${w.towns.count {it.rank=="府城"}}府 · ${w.towns.count {it.rank=="县城"}}县 · 城市情况与建筑可逐一查看",style=MaterialTheme.typography.labelSmall)
   val sections=listOf("地区","人物","列国","宗室","学院","君主")
   val visible=sections.filter {ChronicleEngine.unlocked(w,when(it){"地区","人物"->"行旅";"列国"->"外交";"学院"->"学院";else->"传承"})}

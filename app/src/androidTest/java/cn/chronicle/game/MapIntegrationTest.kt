@@ -39,7 +39,16 @@ class MapIntegrationTest {
   compose.runOnUiThread{vm.newGame(name,"君主","综合发展","标准","1847",setting=EraRules.ANCIENT)}
   try{compose.waitUntil(30000){vm.state.value.world?.name==name&&!vm.state.value.busy}}catch(e:Exception){println("MAP_NEW_GAME_FAILURE name=$name actual=${vm.state.value.world?.name} slots=${vm.state.value.slots.map{it.id}} busy=${vm.state.value.busy} committing=${vm.state.value.clockCommitting} message=${vm.state.value.message}");throw e}
  }
- private fun openMap(){compose.onNodeWithText("世界",useUnmergedTree=true).performClick();compose.onNodeWithText("打开世界舆图").performScrollTo().performClick()}
+ private fun openMap(){
+  // A restored modal can obscure bottom navigation. Close it before testing the real entry.
+  if(compose.onAllNodesWithText("返回地区列表",substring=false).fetchSemanticsNodes().size==1){
+   compose.onNodeWithText("返回地区列表",substring=false).performClick()
+  }
+  compose.onNodeWithTag("nav-2").assertIsEnabled().performClick()
+  compose.waitUntil(10000){compose.onAllNodesWithTag("regional-open-map").fetchSemanticsNodes().size==1}
+  compose.onNodeWithTag("regional-open-map").performScrollTo().assertIsEnabled().performClick()
+  compose.onNodeWithText("返回地区列表",substring=false).assertExists()
+ }
  private fun touch(selector:String){
   val query="(function(){const e=document.querySelector("+MapBridgePolicy.quoted(selector)+");if(!e)throw Error('missing element');const r=e.getBoundingClientRect();return JSON.stringify({x:r.x+r.width/2,y:r.y+r.height/2,width:innerWidth,height:innerHeight});})()"
   var last="";var stableAt=android.os.SystemClock.uptimeMillis();var p=JSONObject()
@@ -138,7 +147,7 @@ class MapIntegrationTest {
   compose.onNodeWithText("取消选军").performClick();captureMap("map-army-arrived")
   Store(compose.activity).use {assertEquals(2,CrownEngine.units(it.load(a)!!).first {u->u.id=="field"}.region)}
   val saved=vm.state.value.world!!;val marker=JSONObject().put("slot",a).put("revision",saved.revision).put("name",saved.name);java.io.File(compose.activity.getExternalFilesDir(null),"map-checkpoint.json").writeText(marker.toString())
-  repeat(4){compose.onNodeWithText("返回地区列表").performClick();compose.waitUntil(5000){compose.activity.mapController==null};assertEquals(0,MapWebController.activeCount);compose.onNodeWithText("打开世界舆图").performScrollTo().performClick();ready(vm)}
+  repeat(4){compose.onNodeWithText("返回地区列表").performClick();compose.waitUntil(5000){compose.activity.mapController==null};assertEquals(0,MapWebController.activeCount);compose.onNodeWithTag("regional-open-map").performScrollTo().assertIsEnabled().performClick();ready(vm)}
   compose.onNodeWithText("地图沙盘").performClick();compose.waitUntil(30000){compose.activity.mapController?.let {it.isEditor&&it.isPageReady}==true}
   js("ChronicleMap.loadDemo()");assertEquals("demo-fiction",scene().getString("id"));assertEquals(saved,vm.state.value.world);captureMap("map-sandbox")
   compose.onNodeWithText("返回游戏地图").performClick();ready(vm);assertEquals("game-slot-$a",scene().getString("id"));assertEquals("澄江新城",scene().getJSONObject("places").getJSONObject("city-r0").getString("name"))
@@ -169,7 +178,9 @@ class MapRestartTest {
   assertTrue(countyMarker.exists());Store(compose.activity).use {store->assertEquals(2,store.load(JSONObject(countyMarker.readText()).getInt("slot"))!!.towns.first {it.id=="county-jingji-01"}.buildings["GRANARY"])}
   val marker=JSONObject(java.io.File(compose.activity.getExternalFilesDir(null),"map-checkpoint.json").readText());assertEquals(marker.getInt("slot"),vm.state.value.slot);assertEquals(marker.getLong("revision"),vm.state.value.world!!.revision);assertTrue(vm.state.value.paused)
   assertEquals("澄江新城",vm.state.value.world!!.cartography!!.places["city-r0"]!!.name)
-  compose.onNodeWithText("世界",useUnmergedTree=true).performClick();compose.onNodeWithText("打开世界舆图").performScrollTo().performClick();compose.waitUntil(30000){compose.activity.mapController?.let {it.readyRevision==vm.state.value.world!!.revision&&it.readySceneId=="game-slot-${vm.state.value.slot}"}==true}
+  if(compose.onAllNodesWithText("返回地区列表",substring=false).fetchSemanticsNodes().size==1)compose.onNodeWithText("返回地区列表",substring=false).performClick()
+  compose.onNodeWithTag("nav-2").assertIsEnabled().performClick()
+  compose.onNodeWithTag("regional-open-map").performScrollTo().assertIsEnabled().performClick();compose.waitUntil(30000){compose.activity.mapController?.let {it.readyRevision==vm.state.value.world!!.revision&&it.readySceneId=="game-slot-${vm.state.value.slot}"}==true}
   val latch=CountDownLatch(1);var raw="";compose.runOnUiThread {compose.activity.mapController!!.evaluateForTest("JSON.stringify(ChronicleMap.exportScenario())"){raw=it;latch.countDown()}};assertTrue(latch.await(15,TimeUnit.SECONDS));val scene=JSONObject(JSONTokener(raw).nextValue() as String)
   assertEquals("active",scene.getJSONObject("placeStates").getJSONObject("settlement-r0").getString("status"));assertEquals("澄江新城",scene.getJSONObject("places").getJSONObject("city-r0").getString("name"));captureMap("map-after-process-restart")
   println("MAP_PROCESS_RESTART_CONSISTENT=true revision=${vm.state.value.world!!.revision}")
