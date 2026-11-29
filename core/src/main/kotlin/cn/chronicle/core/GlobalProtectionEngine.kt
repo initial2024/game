@@ -14,7 +14,7 @@ object GlobalProtectionEngine {
   if(GlobalAllianceEngine.active(c,a,guardian)||GlobalPeaceEngine.active(c,a,guardian))return "目标受盟友或停战伙伴保护"
   return null
  }
- fun problem(atlas:GlobalAtlas,c:GlobalCampaign,protector:String,subject:String):String?{
+ fun problem(atlas:GlobalAtlas,c:GlobalCampaign,protector:String,subject:String,borders:GlobalBorderIndex?=null):String?{
   if(protector==subject||protector !in c.countries||subject !in c.countries||protector in c.fallenStates||subject in c.fallenStates)return "须选择两个存续国家"
   if(c.home in listOf(protector,subject)&&!GlobalLifeEngine.canGovern(c))return "当前人物无统治权"
   if(c.year>=9999)return "达到年份上限"
@@ -24,7 +24,7 @@ object GlobalProtectionEngine {
   val owners=GlobalCampaignEngine.owners(atlas,c)
   val a=owners.values.count{it==protector};val b=owners.values.count{it==subject}
   if(b==0||a<b*2)return "保护国须拥有至少两倍于对方的行政区域"
-  if(subject !in AtlasCountryFocus.neighbors(owners,protector,GlobalBorderIndex(atlas)))return "双方须有陆地接壤"
+  if(subject !in AtlasCountryFocus.neighbors(owners,protector,borders?:GlobalBorderIndex(atlas)))return "双方须有陆地接壤"
   if(c.countries.getValue(protector).treasury<100||c.countries.getValue(subject).treasury<tribute)return "保护国须有100资金，受保护国须有5资金"
   return null
  }
@@ -58,11 +58,12 @@ object GlobalProtectionEngine {
   var x=settle(c)
   if(!x.autonomousWorld||x.year>=9999)return x
   var signed=0
+  val borders=GlobalBorderIndex(atlas)
   for(r in x.foreignRelations.filter{it.affinity>=80}.sortedWith(compareBy<GlobalForeignRelation>{it.first}.thenBy{it.second})){
    if(signed>=2)break
    if(GlobalNpcEngine.pair(r.first,r.second) in blocked)continue
    for((a,b) in listOf(r.first to r.second,r.second to r.first)){
-    if(problem(atlas,x,a,b)==null){x=signFor(atlas,x,a,b);signed++;break}
+    if(problem(atlas,x,a,b,borders)==null){x=signFor(atlas,x,a,b);signed++;break}
    }
   }
   return x

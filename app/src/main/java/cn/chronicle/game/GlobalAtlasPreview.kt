@@ -138,7 +138,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   if(neighbors.isEmpty())Text("暂无可确认的陆地邻国")
   LazyColumn(Modifier.heightIn(max=320.dp)){items(neighbors,key={it}){id->OutlinedButton(onClick={showNeighbors=false;nearby=true;selected=id;focusRevision++},modifier=Modifier.fillMaxWidth()){Text(countryName(id)+" · "+(regionCounts[id]?:0)+"区域")}}}
  }},confirmButton={TextButton(onClick={showNeighbors=false}){Text("关闭")}})
- if(showMarket)campaign?.let{game->GlobalLivingEconomyDialog(atlas,game,focusCountry.ifBlank{game.home},{enabled->change{GlobalLivingEconomy.setEnabled(game,enabled)}}){showMarket=false}}
+ if(showMarket)campaign?.let{game->GlobalLivingEconomyDialog(game,focusCountry.ifBlank{game.home},{enabled->change{GlobalLivingEconomy.setEnabled(game,enabled)}}){showMarket=false}}
  if(showOverview)campaign?.let{game->GlobalCountryOverviewDialog(atlas,game,{id->showOverview=false;select(AtlasSelection("country",id))}){showOverview=false}}
  if(showHistory)campaign?.let{game->GlobalTerritoryReplay(atlas,game){showHistory=false}}
  if(showSearch)AlertDialog(onDismissRequest={showSearch=false},title={Text("地图检索")},text={Column(Modifier.fillMaxWidth().heightIn(max=420.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
@@ -404,9 +404,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
        Text("盟约禁止双方陆战与海战，不自动参战。",style=MaterialTheme.typography.bodySmall)
        val protectorate=game.protectorates.firstOrNull{GlobalNpcEngine.pair(it.protector,it.subject)==GlobalNpcEngine.pair(game.home,id)}
        if(protectorate!=null){Text("保护协议：${countryName(protectorate.protector)}保护${countryName(protectorate.subject)} · 至${protectorate.untilYear}年初");TextButton(onClick={change{GlobalProtectionEngine.leave(game,id)}},enabled=!saving){Text("解除保护关系")}}else{
-        val take=GlobalProtectionEngine.problem(atlas,game,game.home,id);val ask=GlobalProtectionEngine.problem(atlas,game,id,game.home)
+        val take=GlobalProtectionEngine.problem(atlas,game,game.home,id,borders);val ask=GlobalProtectionEngine.problem(atlas,game,id,game.home,borders)
         var protectionChoice by remember(id){mutableStateOf(0)}
-        if(protectionChoice==0){OutlinedButton(onClick={protectionChoice=1},enabled=!saving&&take==null){Text("接纳为保护国")};OutlinedButton(onClick={protectionChoice=2},enabled=!saving&&ask==null){Text("请求该国保护")};if(take!=null&&ask!=null)Text(take,style=MaterialTheme.typography.bodySmall)}else{Text("五年保护协议：属国每年最多缴纳5资金；遭攻击时保护国可拨付10资金。禁止双方交战，不自动出兵。");TextButton(onClick={change{if(protectionChoice==1)GlobalProtectionEngine.sign(atlas,game,id,true)else GlobalProtectionEngine.sign(atlas,game,id,false)};protectionChoice=0},enabled=!saving&&(if(protectionChoice==1)take==null else ask==null)){Text("确认保护协议")};TextButton(onClick={protectionChoice=0}){Text("取消")}}
+        if(protectionChoice==0){OutlinedButton(onClick={protectionChoice=1},enabled=!saving&&take==null){Text("接纳为保护国")};OutlinedButton(onClick={protectionChoice=2},enabled=!saving&&ask==null){Text("请求该国保护")};if(take!=null&&ask!=null)Text(take,style=MaterialTheme.typography.bodySmall)}else{Text("五年保护协议：属国每年最多缴纳5资金；遭攻击时保护国可拨付10资金。禁止双方交战，不自动出兵。");TextButton(onClick={val asProtector=protectionChoice==1;change{GlobalProtectionEngine.sign(atlas,game,id,asProtector)};protectionChoice=0},enabled=!saving&&(if(protectionChoice==1)take==null else ask==null)){Text("确认保护协议")};TextButton(onClick={protectionChoice=0}){Text("取消")}}
        }
       }
       val battleRegion=r?.id?:c?.regionId

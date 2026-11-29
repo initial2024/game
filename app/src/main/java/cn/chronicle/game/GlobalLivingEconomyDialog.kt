@@ -9,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.chronicle.core.*
 
-@Composable internal fun GlobalLivingEconomyDialog(atlas:GlobalAtlas,c:GlobalCampaign,selected:String,onToggle:(Boolean)->Unit,onClose:()->Unit){
+@Composable internal fun GlobalLivingEconomyDialog(c:GlobalCampaign,selected:String,onToggle:(Boolean)->Unit,onClose:()->Unit){
  val id=selected.takeIf{it in c.countries}?:c.home
  val name=c.countries.getValue(id).name
  val market=c.market[id]
