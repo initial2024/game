@@ -16,4 +16,16 @@ class ModelSourcePolicyTest {
    assertEquals("auto",ModelSourcePolicy.select(spec,"invalid"))
   }
  }
+ @Test fun compatibilityUsesImmutableFileIdentityNotPresentationLabel(){
+  for(spec in listOf(ModelCatalog.qwen3Candidate,ModelCatalog.moeCandidate)){
+   val relabeled=spec.copy(label="online catalog label")
+   assertTrue(ModelCatalog.requiresExperimental(relabeled))
+   assertNotNull(ModelCatalog.compatibilityProblem(relabeled,false))
+   assertNull(ModelCatalog.compatibilityProblem(relabeled,true))
+   assertTrue(ModelCatalog.requiresExperimental(spec.copy(repo="another/mirror")))
+   assertTrue(ModelCatalog.requiresExperimental(spec.copy(sha256="a".repeat(64))))
+  }
+  assertTrue(ModelCatalog.builtIn.all{ModelCatalog.compatibilityProblem(it,false)==null})
+ }
+
 }

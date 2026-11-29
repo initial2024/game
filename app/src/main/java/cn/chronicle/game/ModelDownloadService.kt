@@ -19,7 +19,7 @@ import android.os.Handler
 import android.os.Looper
 
 object ModelTransfer {
- data class State(val serial:Long=0,val message:String="",val progress:Float=0f,val working:Boolean=false,val paused:Boolean=false,val completed:Boolean=false,val autoLoad:Boolean=false)
+ data class State(val serial:Long=0,val message:String="",val progress:Float=0f,val working:Boolean=false,val paused:Boolean=false,val completed:Boolean=false,val autoLoad:Boolean=false,val verifiedResumeOffset:Long=0)
  val state=MutableStateFlow(State())
  val paused=AtomicBoolean(false)
  private val serials=AtomicLong(0)
@@ -34,7 +34,7 @@ object ModelTransfer {
   return when(source){"modelscope"->listOfNotNull(scope);"hf-mirror"->listOf(mirror);"huggingface"->listOf(spec.url);else->listOfNotNull(scope,mirror,spec.url)}
  }
  @Synchronized fun start(context:Context,spec:ModelSpec,source:String,autoLoad:Boolean){
-  spec.verify();require(source in sources);require(urls(spec,source).isNotEmpty()){"该仓库未映射到ModelScope，请选HF Mirror或原站"}
+  spec.verify();val problem=ModelCatalog.compatibilityProblem(spec,BuildConfig.EXPERIMENTAL_ENGINE);require(problem==null){problem.orEmpty()};require(source in sources);require(urls(spec,source).isNotEmpty()){"该仓库未映射到ModelScope，请选HF Mirror或原站"}
   if(state.value.working)return
   paused.set(false);state.value=State(serial=serials.incrementAndGet(),message="正在启动后台模型传输",working=true,autoLoad=autoLoad)
   val intent=Intent(context,ModelDownloadService::class.java).putExtra("spec",SaveJson.encodeToString(spec)).putExtra("source",source).putExtra("autoLoad",autoLoad).putExtra("serial",state.value.serial)
@@ -85,6 +85,7 @@ class ModelDownloadService:Service(){
   if(session==0L||session!=ModelTransfer.state.value.serial||!ModelTransfer.state.value.working){stopSelf();return START_NOT_STICKY}
   val spec=runCatching {SaveJson.decodeFromString<ModelSpec>(intent?.getStringExtra("spec")?:"").also {it.verify()}}.getOrNull()?:run {update("下载请求失效，请重新选择模型",false);stopSelf();return START_NOT_STICKY}
   val source=intent!!.getStringExtra("source")?:"auto"
+  ModelCatalog.compatibilityProblem(spec,BuildConfig.EXPERIMENTAL_ENGINE)?.let{update(it,false);stopSelf();return START_NOT_STICKY}
   val foreground=notification("连接并核对下载源",0f,true)
   try{if(Build.VERSION.SDK_INT>=29)startForeground(1701,foreground,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)else startForeground(1701,foreground)}catch(e:Exception){update("无法启动前台下载：${e.message}",false);stopSelf();return START_NOT_STICKY}
   task=scope.launch {
@@ -107,6 +108,11 @@ class ModelDownloadService:Service(){
         val code=connection.responseCode
         val length=connection.getHeaderField("Content-Length")?.let{it.toLongOrNull()?:error("响应长度无效")}?:-1L
         val range=ModelDownloadRange.validate(code,requested,spec.bytes,connection.getHeaderField("Content-Range"),length,connection.getHeaderField("Content-Encoding"))
+        if(requested>0&&range.start==requested){
+         val current=ModelTransfer.state.value
+         if(current.serial==session)ModelTransfer.state.value=current.copy(verifiedResumeOffset=maxOf(current.verifiedResumeOffset,requested))
+         android.util.Log.i("ChronicleModelTransfer","Verified HTTP resume offset=$requested")
+        }
         var chunks=0
         connection.inputStream.use {input->
          ModelDownloadBody.write(part,input,range.start,range.endExclusive,checkpoint={

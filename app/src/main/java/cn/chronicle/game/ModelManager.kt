@@ -139,7 +139,7 @@ class ModelManager(private val app:Context) {
  fun replaceDownload(spec:ModelSpec,autoLoad:Boolean){
   if(mutable.value.working||ModelTransfer.state.value.working)return
   val selectedSource=ModelSourcePolicy.select(spec,downloadSource)
-  val valid=runCatching {spec.verify();require(ModelTransfer.urls(spec,selectedSource).isNotEmpty())}
+  val valid=runCatching {spec.verify();val problem=ModelCatalog.compatibilityProblem(spec,BuildConfig.EXPERIMENTAL_ENGINE);require(problem==null){problem.orEmpty()};require(ModelTransfer.urls(spec,selectedSource).isNotEmpty())}
   if(valid.isFailure){update("下载未启动：${valid.exceptionOrNull()?.message}");return}
   if(!isLoaded){download(spec,autoLoad);return}
   update("正在释放旧模型，随后启动下载",true)
@@ -360,11 +360,12 @@ class ModelManager(private val app:Context) {
  fun propose(spec:ModelSpec){accepted=false;source=ModelSourcePolicy.select(spec,manager.downloadSource);install=spec}
  if(compact)TextButton(onClick={open=true},enabled=!state.loading){Text("模型设置")}
  else Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text("本地 AI 模型",style=MaterialTheme.typography.titleMedium);Text(state.status,style=MaterialTheme.typography.bodySmall);Button(onClick={open=true},modifier=Modifier.fillMaxWidth()){Text("搜索、下载与管理模型")}}}
+ LaunchedEffect(open){if(open)manager.refreshInstalled()}
  if(open) androidx.compose.ui.window.Dialog(onDismissRequest={open=false;manager.cancelSearch()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
   Surface(Modifier.fillMaxSize()){Column(Modifier.fillMaxSize().imePadding().padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Row{Text("离线模型中心",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge);TextButton(onClick={open=false;manager.cancelSearch()}){Text("完成")}}
-   Text(state.status,style=MaterialTheme.typography.labelSmall,maxLines=3)
-   if(state.working){if(state.loading){LinearProgressIndicator(modifier=Modifier.fillMaxWidth());TextButton(onClick={vm.cancelAi();manager.cancel()}){Text("取消加载")}}else{LinearProgressIndicator(progress={state.progress},modifier=Modifier.fillMaxWidth());TextButton(onClick={manager.pauseDownload()}){Text("暂停下载")}}}
+   Text(state.status,style=MaterialTheme.typography.labelSmall,maxLines=3,modifier=Modifier.testTag("model-download-status"))
+   if(state.working){if(state.loading){LinearProgressIndicator(modifier=Modifier.fillMaxWidth());TextButton(onClick={vm.cancelAi();manager.cancel()}){Text("取消加载")}}else{LinearProgressIndicator(progress={state.progress},modifier=Modifier.fillMaxWidth());TextButton(onClick={manager.pauseDownload()},modifier=Modifier.testTag("model-download-pause")){Text("暂停下载")}}}
    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()){listOf("推荐","模型库","设置").forEachIndexed {i,t->SegmentedButton(selected=section==i,onClick={section=i},shape=SegmentedButtonDefaults.itemShape(i,3)){Text(t)}}}
    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
     when(section){
@@ -374,7 +375,7 @@ class ModelManager(private val app:Context) {
       TextButton(onClick={manager.threads=advice.threads;manager.contextLimit=advice.context;threads=advice.threads.toFloat();context=advice.context.toFloat()}){Text("采用建议线程与上下文")}
       Text("推荐来自内存预算估算，不代表手机性能实测。GGUF 的架构与聊天模板须经实际加载验证。搜索不限制模型家族。",style=MaterialTheme.typography.bodySmall)
       Text(if(BuildConfig.EXPERIMENTAL_ENGINE)"实验引擎：Qwen3／Qwen3MoE／OLMoE 架构候选。MoE 内存按全部权重估算，非激活参数。"else"稳定引擎：Qwen3 1.7B 与新 MoE 尚待实验版本验收。",style=MaterialTheme.typography.bodySmall)
-      ModelCatalog.available(BuildConfig.EXPERIMENTAL_ENGINE).forEach {spec->OutlinedButton(onClick={propose(spec)},enabled=!state.working,modifier=Modifier.fillMaxWidth()){Text("${spec.label} · ${spec.bytes/1048576} MiB")}}
+      ModelCatalog.available(BuildConfig.EXPERIMENTAL_ENGINE).forEach {spec->OutlinedButton(onClick={propose(spec)},enabled=!state.working,modifier=Modifier.fillMaxWidth().testTag("model-choice-"+spec.sha256.take(12))){Text("${spec.label} · ${spec.bytes/1048576} MiB")}}
       if(!BuildConfig.EXPERIMENTAL_ENGINE)Text("Huihui MoE：实验引擎推理已通过；当前稳定引擎不能加载，请使用包含兼容补丁的实验 APK。",style=MaterialTheme.typography.bodySmall)
       var research by rememberSaveable{mutableStateOf(false)}
       HorizontalDivider()

@@ -15,7 +15,8 @@ import cn.chronicle.core.*
 
 /** Fixed consent footer is outside the scrollable source list. No transfer until explicit consent. */
 @Composable internal fun ModelInstallDialog(spec:ModelSpec,state:ModelState,source:String,onSource:(String)->Unit,accepted:Boolean,onAccepted:(Boolean)->Unit,autoLoad:Boolean,onAutoLoad:(Boolean)->Unit,onLicense:()->Unit,onConfirm:()->Unit,onClose:()->Unit){
- val compatible=BuildConfig.EXPERIMENTAL_ENGINE||spec !in listOf(ModelCatalog.qwen3Candidate,ModelCatalog.moeCandidate)
+ val problem=ModelCatalog.compatibilityProblem(spec,BuildConfig.EXPERIMENTAL_ENGINE)
+ val compatible=problem==null
  val allowed=accepted&&!state.working&&compatible&&ModelSourcePolicy.supports(spec,source)
  Dialog(onDismissRequest=onClose,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
   Surface(Modifier.fillMaxSize().imePadding()){
@@ -37,7 +38,7 @@ import cn.chronicle.core.*
     HorizontalDivider()
     Row(verticalAlignment=Alignment.CenterVertically){Checkbox(accepted,onAccepted,modifier=Modifier.testTag("model-install-consent"));TextButton(onClick={onAccepted(!accepted)},modifier=Modifier.weight(1f)){Text("我已核对许可并同意下载")}}
     Row(verticalAlignment=Alignment.CenterVertically){Checkbox(autoLoad,onAutoLoad,modifier=Modifier.testTag("model-install-autoload"));Text("安装后自动加载")}
-    Text(when{!compatible->"该模型需要实验引擎";state.working->"另一项模型操作正在进行";!accepted->"请勾选许可确认";!ModelSourcePolicy.supports(spec,source)->"请选择兼容下载源";else->"已就绪，可以下载"},style=MaterialTheme.typography.labelSmall)
+    Text(when{!compatible->problem.orEmpty();state.working->"另一项模型操作正在进行";!accepted->"请勾选许可确认";!ModelSourcePolicy.supports(spec,source)->"请选择兼容下载源";else->"已就绪，可以下载"},style=MaterialTheme.typography.labelSmall)
     Button(onClick={if(allowed)onConfirm()},enabled=allowed,modifier=Modifier.fillMaxWidth().testTag("model-install-confirm")){Text("下载并安装")}
    }
   }
