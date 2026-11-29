@@ -11,6 +11,8 @@ on:
       - 'core/src/main/kotlin/cn/chronicle/core/GgufPreflight.kt'
       - 'scripts/run-device-tests.sh'
       - 'scripts/run-experimental-model-gate.sh'
+      - 'scripts/patch_qwen3moe_tied_output.py'
+      - 'scripts/test_patch_qwen3moe_tied_output.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,6 +40,10 @@ jobs:
           git -C "$RUNNER_TEMP/chronicle-llama" checkout --detach FETCH_HEAD
           test "$(git -C "$RUNNER_TEMP/chronicle-llama" rev-parse HEAD)" = bc098c3cf0aac93e57e9bda9d95e2456acf88894
           grep -q LLM_ARCH_QWEN3MOE "$RUNNER_TEMP/chronicle-llama/src/llama-arch.cpp"
+          python3 scripts/test_patch_qwen3moe_tied_output.py
+          python3 scripts/patch_qwen3moe_tied_output.py "$RUNNER_TEMP/chronicle-llama"
+          git -C "$RUNNER_TEMP/chronicle-llama" diff --check
+          git -C "$RUNNER_TEMP/chronicle-llama" diff -- src/llama-model.cpp
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
       - run: ./gradlew "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" :core:test :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
       - name: Download pinned actual models
