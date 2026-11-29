@@ -30,3 +30,10 @@ object ModelCatalog {
   return Advice(model,if(available>=4000*mib) 2048 else if(available>=2000*mib) 1024 else 512,cores.coerceIn(1,4),"按当前内存建议 ${model.label}。$large 此建议不代表已测得的手机速度或叙事质量。")
  }
 }
+
+/** Source selection is per candidate: unsupported persisted preferences fall back to auto. */
+object ModelSourcePolicy {
+ fun supportsModelScope(spec:ModelSpec)=spec.repo in setOf("Qwen/Qwen2.5-0.5B-Instruct-GGUF","Qwen/Qwen2.5-1.5B-Instruct-GGUF")
+ fun supports(spec:ModelSpec,source:String)=when(source){ "auto","hf-mirror","huggingface"->true; "modelscope"->supportsModelScope(spec); else->false }
+ fun select(spec:ModelSpec,preferred:String)=if(supports(spec,preferred))preferred else "auto"
+}

@@ -122,10 +122,13 @@ class ModelManager(private val app:Context) {
  fun download(spec:ModelSpec=ModelCatalog.builtIn.first(),autoLoad:Boolean=true){
   if(mutable.value.working||ModelTransfer.state.value.working)return
   if(isLoaded){update("模型正在内存中，请先卸载再下载");return}
-  runCatching {ModelTransfer.start(app,spec,downloadSource,autoLoad)}.onFailure {update("下载未启动：${it.message}")}
+  runCatching {ModelTransfer.start(app,spec,ModelSourcePolicy.select(spec,downloadSource),autoLoad)}.onFailure {update("下载未启动：${it.message}")}
  }
  fun replaceDownload(spec:ModelSpec,autoLoad:Boolean){
   if(mutable.value.working||ModelTransfer.state.value.working)return
+  val selectedSource=ModelSourcePolicy.select(spec,downloadSource)
+  val valid=runCatching {spec.verify();require(ModelTransfer.urls(spec,selectedSource).isNotEmpty())}
+  if(valid.isFailure){update("下载未启动：${valid.exceptionOrNull()?.message}");return}
   if(!isLoaded){download(spec,autoLoad);return}
   update("正在释放旧模型，随后启动下载",true)
   cancel()
@@ -133,7 +136,7 @@ class ModelManager(private val app:Context) {
    try{
     gate.withLock{
      backend.unload();mutable.value=mutable.value.copy(loaded=false)
-     withContext(Dispatchers.Main.immediate){ModelTransfer.start(app,spec,downloadSource,autoLoad)}
+     withContext(Dispatchers.Main.immediate){ModelTransfer.start(app,spec,selectedSource,autoLoad)}
     }
    }catch(e:CancellationException){throw e}catch(e:Exception){update("下载未启动：${e.message}")}
    finally{if(!ModelTransfer.state.value.working)mutable.value=mutable.value.copy(working=false)}
@@ -319,7 +322,7 @@ class ModelManager(private val app:Context) {
  var threads by rememberSaveable {mutableFloatStateOf(manager.threads.toFloat())};var context by rememberSaveable {mutableFloatStateOf(manager.contextLimit.toFloat())}
  val ctx=androidx.compose.ui.platform.LocalContext.current
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)manager.import(uri)}
- fun propose(spec:ModelSpec){accepted=false;install=spec}
+ fun propose(spec:ModelSpec){accepted=false;source=ModelSourcePolicy.select(spec,manager.downloadSource);install=spec}
  if(compact)TextButton(onClick={open=true},enabled=!state.loading){Text("模型设置")}
  else Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text("本地 AI 模型",style=MaterialTheme.typography.titleMedium);Text(state.status,style=MaterialTheme.typography.bodySmall);Button(onClick={open=true},modifier=Modifier.fillMaxWidth()){Text("搜索、下载与管理模型")}}}
  if(open) androidx.compose.ui.window.Dialog(onDismissRequest={open=false;manager.cancelSearch()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
@@ -371,7 +374,6 @@ class ModelManager(private val app:Context) {
       }
       if(hub.busy)LinearProgressIndicator(modifier=Modifier.fillMaxWidth());if(hub.error.isNotBlank())Text(hub.error,color=MaterialTheme.colorScheme.error)
       TextButton(onClick={picker.launch(arrayOf("*/*"))},enabled=!state.loaded&&!state.working){Text("从本地导入GGUF")}
-      manager.pendingDownload()?.takeIf {state.paused}?.let {spec->TextButton(onClick={manager.download(spec,autoLoad)},enabled=!state.working&&!state.loaded){Text("继续下载：${spec.label}")}}
      }
      else->{Text("推理线程 ${threads.toInt()}");Slider(threads,{threads=it;manager.threads=it.toInt()},valueRange=1f..8f,steps=6)
       Text("上下文 ${context.toInt()} tokens");Slider(context,{context=it;manager.contextLimit=it.toInt()},valueRange=512f..2048f,steps=5)
@@ -382,6 +384,7 @@ class ModelManager(private val app:Context) {
      }
     }
    }
+   manager.pendingDownload()?.takeIf {state.paused&&!state.working}?.let {spec->TextButton(onClick={propose(spec)},modifier=Modifier.testTag("resume-pending-model")){Text("继续下载：${spec.label}")}}
    if(state.exists) {
     manager.installedDownload()?.let {spec->TextButton(onClick={propose(spec)},enabled=!state.working,modifier=Modifier.testTag("redownload-installed-model")){Text("重新下载：${spec.label}")}}
     if(manager.installedDownload()==null)Text("当前模型来自本地导入或旧版本；如需重新下载，请从推荐或模型库中选择相同GGUF。",style=MaterialTheme.typography.bodySmall)
@@ -393,11 +396,11 @@ class ModelManager(private val app:Context) {
  install?.let {spec->AlertDialog(onDismissRequest={install=null},title={Text("安装模型")},text={Column(Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
   Text("${spec.label}\n${spec.bytes/1048576} MiB · 许可 ${spec.license}\n安装后校验 SHA-256，实际兼容性以加载为准。仅替换模型文件，不更改存档。")
   Text("下载源：切换镜像仍使用清单中的固定SHA-256，校验失败不安装。ModelScope仅映射官方Qwen；其他仓库可用HF Mirror或原站。",style=MaterialTheme.typography.bodySmall)
-  ModelTransfer.sources.forEach {(id,label)->FilterChip(selected=source==id,onClick={source=id;manager.downloadSource=id},label={Text(label)})}
+  ModelTransfer.sources.forEach {(id,label)->FilterChip(selected=source==id,onClick={source=id},enabled=ModelSourcePolicy.supports(spec,id),label={Text(label)})}
   TextButton(onClick={ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/${spec.repo}")))}){Text("查看仓库与许可")}
   Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Checkbox(accepted,{accepted=it});TextButton(onClick={accepted=!accepted}){Text("我已核对许可并同意下载")}}
   if(state.loaded)Text("确认后先卸载运行中的模型，下载失败仍保留原模型文件。",style=MaterialTheme.typography.bodySmall)
   Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Checkbox(autoLoad,{autoLoad=it});Text("安装后自动加载")}
   if(!accepted)Text("请先勾选许可确认，再点击下方下载。",style=MaterialTheme.typography.labelSmall)
- }},confirmButton={TextButton(onClick={vm.cancelAi();manager.replaceDownload(spec,autoLoad);install=null},enabled=accepted&&!state.working){Text("下载并安装")}},dismissButton={TextButton(onClick={install=null}){Text("取消")}})}
+ }},confirmButton={TextButton(onClick={manager.downloadSource=ModelSourcePolicy.select(spec,source);vm.cancelAi();manager.replaceDownload(spec,autoLoad);install=null},enabled=accepted&&!state.working&&ModelSourcePolicy.supports(spec,source)){Text("下载并安装")}},dismissButton={TextButton(onClick={install=null}){Text("取消")}})}
 }

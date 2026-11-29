@@ -24,7 +24,7 @@ object ModelTransfer {
  val sources=linkedMapOf("auto" to "自动择源（镜像优先）","modelscope" to "ModelScope（官方Qwen）","hf-mirror" to "HF Mirror","huggingface" to "Hugging Face原站")
  fun urls(spec:ModelSpec,source:String):List<String>{
   val mirror=spec.url.replace("https://huggingface.co/","https://hf-mirror.com/")
-  val scope=if(spec.repo=="Qwen/Qwen2.5-0.5B-Instruct-GGUF"||spec.repo=="Qwen/Qwen2.5-1.5B-Instruct-GGUF")"https://modelscope.cn/models/${spec.repo}/resolve/master/${spec.file}" else null
+  val scope=if(ModelSourcePolicy.supportsModelScope(spec))"https://modelscope.cn/models/${spec.repo}/resolve/master/${spec.file}" else null
   return when(source){"modelscope"->listOfNotNull(scope);"hf-mirror"->listOf(mirror);"huggingface"->listOf(spec.url);else->listOfNotNull(scope,mirror,spec.url)}
  }
  fun start(context:Context,spec:ModelSpec,source:String,autoLoad:Boolean){
