@@ -488,6 +488,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
      if(c!=null&&id==game.home&&game.civic!=null){val actor=game.actor;OutlinedButton(onClick={change{GlobalCivicEngine.visit(atlas,game,c.id)}},enabled=!saving&&actor!=null&&actor.alive&&!actor.retired&&actor.yearlyActions<3&&actor.wealth>=3&&game.civic?.lastVisitYear!=game.year){Text("地方巡游 · 3私产")}}
      if(id==game.home&&GlobalLifeEngine.canGovern(game)){
       val target=if(c!=null)"city:"+c.id else if(r!=null)"region:"+r.id else null
+      if(target!=null)game.appointees[target]?.takeIf{it.owner==game.home}?.let{Text("现任地方官：${it.name} · 能力${it.ability} · 忠诚${it.loyalty}",style=MaterialTheme.typography.bodySmall)}
       OutlinedButton(onClick={manageTarget=target;picked=null;showConstruction=true},enabled=!saving,modifier=Modifier.testTag("global-open-construction")){Text(if(target==null)"中央建设与任官"else"建筑建设与地方任官")}
      }
      if(!GlobalLifeEngine.canGovern(game)){Text("当前人物没有国家统治权。可查看国情，在人物面板经营个人生涯。",style=MaterialTheme.typography.bodySmall)}else if(id==game.home){

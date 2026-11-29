@@ -36,9 +36,10 @@ import cn.chronicle.core.*
      Row(Modifier.horizontalScroll(rememberScrollState())){listOf("全部","城市","地区").forEach{kind->FilterChip(type==kind,{type=kind},label={Text(kind)})}}
      if(!appoint)Row{TextButton(onClick={selected=visible.filter{GlobalConstruction.level(c,it.key,building)<5&&!GlobalConstruction.blocked(c,it.region)}.take(100).map{it.key}.toSet()},enabled=!saving){Text("选择筛选结果（最多100）")};TextButton(onClick={selected=emptySet()}){Text("清空")}}
      Text("已选 ${selected.size} 处 · 中央国库 ${c.countries.getValue(c.home).treasury}")
+     if(target!=null)Text("当前地点：${target.name}",style=MaterialTheme.typography.bodySmall)
      LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
       items(visible,key={it.key}){t->OutlinedCard(Modifier.fillMaxWidth()){Row(Modifier.padding(8.dp),verticalAlignment=Alignment.CenterVertically){
-       Checkbox(t.key in selected,{checked->chosen=null;selected=if(appoint){if(checked)setOf(t.key)else emptySet()}else if(checked&&selected.size<100)selected+t.key else if(!checked)selected-t.key else selected})
+       Checkbox(t.key in selected,{checked->chosen=null;selected=if(appoint){if(checked)setOf(t.key)else emptySet()}else if(checked&&selected.size<100)selected+t.key else if(!checked)selected-t.key else selected},modifier=Modifier.testTag("global-construction-target-${t.key}"))
        Column(Modifier.weight(1f)){Text(t.name+" · "+if(t.key.startsWith("city:"))"城市"else"地区")
         Text(if(appoint)c.appointees[t.key]?.takeIf{it.owner==c.home}?.let{"${it.name} · 能力${it.ability}"}?:"尚未指定官员"else "等级 ${GlobalConstruction.level(c,t.key,building)}/5 · 地方金库 ${GlobalRegionalFinance.balance(c,t.region)}",style=MaterialTheme.typography.bodySmall)}
       }}}

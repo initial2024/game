@@ -15,6 +15,11 @@ class ExperimentalMoeTest {
   val root=InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null)!!
   val f=File(root,"moe.gguf")
   val manifest=JSONObject(File(root,"moe-manifest.json").readText())
+  val spec=cn.chronicle.core.ModelCatalog.moeCandidate
+  spec.verify()
+  assertTrue(spec in cn.chronicle.core.ModelCatalog.available(true))
+  assertFalse(spec in cn.chronicle.core.ModelCatalog.available(false))
+  assertEquals(spec.repo,manifest.getString("repo"));assertEquals(spec.revision,manifest.getString("revision"));assertEquals(spec.file,manifest.getString("file"));assertEquals(spec.sha256,manifest.getString("sha256"));assertEquals(spec.bytes,manifest.getLong("bytes"))
   assertEquals(manifest.getLong("bytes"),f.length())
   assertEquals(manifest.getString("sha256"),ModelManager.hash(f))
   val meta=GgufPreflight.inspect(f)

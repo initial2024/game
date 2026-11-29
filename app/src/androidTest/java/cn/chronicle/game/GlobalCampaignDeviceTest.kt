@@ -227,4 +227,38 @@ class GlobalCampaignDeviceTest {
   }finally{root.deleteRecursively()}
  }
 
+ @Test fun directMapAndCentralConstructionUseSameDurableState(){
+  val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+  val slot=99097;val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
+  try{
+   val store=GlobalAtlasStore(ctx,slot);val saved=store.import(map().inputStream())
+   val atlas=saved.atlas;val hash=saved.hash;val region=atlas.regions.single().id
+   val c=GlobalCampaignEngine.create(atlas,hash,"A","古代",1000,42)
+   val original=c.countries.getValue("A").treasury
+   store.save(atlas,hash,c)
+   val persisted=java.util.concurrent.atomic.AtomicReference(c)
+   compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){
+    GlobalAtlasPreview(atlas,hash,c,false,{next->withContext(Dispatchers.IO){store.save(atlas,hash,next)};persisted.set(next)},{error("No model")},{_,_->error("No model")},onClose={})
+   }}
+   compose.onNodeWithTag("global-atlas-search").performClick()
+   compose.onNodeWithTag("global-search-地区").performClick()
+   compose.onNodeWithTag("global-atlas-query").performTextInput(region)
+   compose.onNodeWithTag("global-atlas-region-$region").performClick()
+   compose.onNodeWithTag("global-open-construction").performScrollTo().performClick()
+   compose.onNodeWithTag("global-build-confirm").assertIsEnabled().performClick()
+   compose.waitUntil(20000){GlobalConstruction.level(persisted.get(),"region:$region","FARM")==1}
+   compose.waitForIdle()
+   compose.onNodeWithText("返回").performClick()
+   compose.onNodeWithTag("global-atlas-menu").performClick()
+   compose.onNodeWithText("中央建设与任官").performScrollTo().performClick()
+   compose.onNodeWithText("选择筛选结果（最多100）").performClick()
+   compose.onNodeWithTag("global-build-confirm").assertIsEnabled().performClick()
+   compose.waitUntil(20000){GlobalConstruction.level(persisted.get(),"region:$region","FARM")==2}
+   val n=store.open()!!.campaign!!
+   assertEquals(1,GlobalConstruction.level(n,"city:"+atlas.cities.single().id,"FARM"))
+   assertEquals(original-48,n.countries.getValue("A").treasury)
+   GlobalCampaignEngine.verify(atlas,n,hash)
+  }finally{root.deleteRecursively()}
+ }
+
 }
