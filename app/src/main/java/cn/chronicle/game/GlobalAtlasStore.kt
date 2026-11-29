@@ -8,7 +8,14 @@ import java.io.InputStream
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 
-internal data class AtlasScenario(val era:String,val year:Int){init{require(era in GlobalCampaignEngine.eras&&year in -5000..3000)}}
+internal data class AtlasScenario(val era:String,val year:Int){
+ init{require(era in GlobalCampaignEngine.eras&&year in -5000..3000)}
+ companion object{
+  val eras=GlobalCampaignEngine.eras
+  fun defaultFor(era:String)=AtlasScenario(era,when(era){"古代"->-200;"中世纪"->1000;"近代"->1800;"现代"->2022;else->1000})
+  fun parse(era:String,year:String):AtlasScenario?=year.toIntOrNull()?.takeIf{it in -5000..3000&&era in eras}?.let{AtlasScenario(era,it)}
+ }
+}
 internal data class SavedGlobalAtlas(val atlas:GlobalAtlas,val hash:String,val campaign:GlobalCampaign?,val powerFantasy:Boolean=false,val preset:BuiltinAtlasPreset?=null,val scenario:AtlasScenario?=null)
 internal data class StoredAtlasEntry(val hash:String,val preset:BuiltinAtlasPreset?,val hasCampaign:Boolean,val modified:Long,val displayName:String?=null)
 internal class GlobalAtlasStore(private val context:Context,slot:Int,private val powerFantasy:Boolean=false) {

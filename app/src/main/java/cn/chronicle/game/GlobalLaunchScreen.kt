@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,15 +42,15 @@ import kotlinx.coroutines.*
   catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"读取失败"}finally{busy=false}}
  }
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
-  if(uri!=null)open{
+  if(uri!=null){val scenario=AtlasScenario.parse(importEra,importYear);if(scenario==null){error="时代或开局年份无效"}else {val target=store;open{
    val name=runCatching{context.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{cursor->if(cursor.moveToFirst())cursor.getString(0)else null}}.getOrNull()
-   context.contentResolver.openInputStream(uri)?.let{store.import(it,name,AtlasScenario(importEra,requireNotNull(importYear.toIntOrNull())))}?:error("无法打开文件")
-  }
+   context.contentResolver.openInputStream(uri)?.let{target.import(it,name,scenario)}?:error("无法打开文件")
+  }}}
  }
  LaunchedEffect(Unit){if(resume)open{store.open()}}
  val saved=active
  if(saved!=null){
-  key(saved.hash,saved.powerFantasy){
+  key(saved.hash,saved.powerFantasy,saved.scenario){
    GlobalAtlasPreview(saved.atlas,saved.hash,saved.campaign,saved.powerFantasy,
     persist={c->withContext(Dispatchers.IO){store.save(saved.atlas,saved.hash,c)};active=saved.copy(campaign=c)},
     localNarrate={facts->withContext(Dispatchers.IO){vm.models.ensureLoadedForChat();vm.models.narrate(facts)}},
@@ -75,9 +76,8 @@ import kotlinx.coroutines.*
    }
    Text("历史剧本使用对应年份的近似历史疆域；没有完整古代省界和城市统计，未确认区域保留空白。")
    Text("自定义地图时代",style=MaterialTheme.typography.titleMedium)
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){for(preset in BuiltinAtlasPreset.entries)FilterChip(importEra==preset.era,{setImportPreset(preset)},label={Text(preset.era)},enabled=!busy)}
-   OutlinedTextField(importYear,{importYear=it.take(6)},label={Text("自定义地图开局年份")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
-   OutlinedButton(onClick={picker.launch(arrayOf("*/*"))},enabled=!busy&&importYear.toIntOrNull()?.let{it in -5000..3000}==true,modifier=Modifier.fillMaxWidth().testTag("global-root-import")){Text("导入自定义地图")}
+   AtlasEraFields(importEra,importYear,!busy,{importEra=it.era;importYear=it.year.toString()},{importYear=it})
+   OutlinedButton(onClick={picker.launch(arrayOf("*/*"))},enabled=!busy&&AtlasScenario.parse(importEra,importYear)!=null,modifier=Modifier.fillMaxWidth().testTag("global-root-import")){Text("导入自定义地图")}
    Text("支持 A+ .map / 兼容 ZIP。导入不会覆盖其他地图的纪年。")
    val custom=entries.filter{it.preset==null}
    if(custom.isNotEmpty()){
@@ -93,4 +93,13 @@ import kotlinx.coroutines.*
    TextButton(onClick=onClose,enabled=!busy){Text("返回地区剧本 / 首页")}
   }
  }
+}
+
+/** Shared import settings for the root launcher and the original regional map. */
+@Composable internal fun AtlasEraFields(era:String,year:String,enabled:Boolean,onEra:(AtlasScenario)->Unit,onYear:(String)->Unit){
+ Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+  AtlasScenario.eras.forEach{value->FilterChip(era==value,{onEra(AtlasScenario.defaultFor(value))},label={Text(value)},enabled=enabled,modifier=Modifier.testTag("atlas-import-era-$value"))}
+ }
+ OutlinedTextField(year,{onYear(it.take(6))},label={Text("自定义地图开局年份")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("atlas-import-year"),isError=AtlasScenario.parse(era,year)==null)
+ Text("时代改变模拟制度和名称，不改变导入疆域；已有纪年继续使用原存档。",style=MaterialTheme.typography.bodySmall)
 }

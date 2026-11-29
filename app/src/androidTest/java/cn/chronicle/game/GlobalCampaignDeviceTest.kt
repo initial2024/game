@@ -1,6 +1,8 @@
 package cn.chronicle.game
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import android.graphics.Bitmap
 import androidx.compose.ui.test.*
@@ -322,6 +324,18 @@ class GlobalCampaignDeviceTest {
    assertEquals(GlobalCampaignEngine.owners(saved.atlas,null),GlobalCampaignEngine.owners(saved.atlas,c))
    assertEquals(c,store.open()!!.campaign)
   }finally{root.deleteRecursively()}
+ }
+
+ @Test fun allImportErasAreSelectableAndValidateYear(){
+  assertEquals(setOf("古代","中世纪","近代","现代","架空"),AtlasScenario.eras.toSet())
+  assertEquals(1800,AtlasScenario.defaultFor("近代").year)
+  assertEquals(AtlasScenario("古代",-200),AtlasScenario.parse("古代","-200"))
+  assertNull(AtlasScenario.parse("未知","1000"))
+  assertNull(AtlasScenario.parse("古代","3001"))
+  assertNull(AtlasScenario.parse("古代",""))
+  compose.setContent{MaterialTheme{var era by androidx.compose.runtime.remember{androidx.compose.runtime.mutableStateOf("古代")};var year by androidx.compose.runtime.remember{androidx.compose.runtime.mutableStateOf("-200")};AtlasEraFields(era,year,true,{era=it.era;year=it.year.toString()},{year=it})}}
+  compose.onNodeWithTag("atlas-import-era-近代").performScrollTo().performClick()
+  compose.onNodeWithTag("atlas-import-year").assertTextContains("1800",substring=true)
  }
 
 }
