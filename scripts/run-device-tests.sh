@@ -25,7 +25,9 @@ elif [[ "${CI:-}" == "true" ]]; then
   adb shell settings get global mobile_data >> "$report_dir/device.txt"
 fi
 set +e
-adb shell am instrument -w -e ci_emulator true -e class "$classes" cn.chronicle.shanhe.test/androidx.test.runner.AndroidJUnitRunner | tee "$report_dir/instrumentation.txt"
+model_variant="${CHRONICLE_RELEASE_MODEL:-baseline}"
+case "$model_variant" in baseline|dense|moe) ;; *) echo "Unknown model variant"; exit 2;; esac
+adb shell am instrument -w -e ci_emulator true -e chronicle_release_model "$model_variant" -e class "$classes" cn.chronicle.shanhe.test/androidx.test.runner.AndroidJUnitRunner | tee "$report_dir/instrumentation.txt"
 runner_status=${PIPESTATUS[0]}
 set -e
 if [[ "$classes" == *CharacterFeatureTest* || "$classes" == *GlobalCampaignDeviceTest* || "$classes" == *ScreenTest* || "$classes" == *MapIntegrationTest* || "$classes" == *MapRestartTest* || "$classes" == *ReleaseSmokeTest* || "$classes" == *ReleaseRestoreTest* ]]; then

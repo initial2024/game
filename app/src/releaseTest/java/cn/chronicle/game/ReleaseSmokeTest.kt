@@ -192,7 +192,16 @@ class ReleaseSmokeTest {
   val external=File(ctx.getExternalFilesDir(null),"qwen.gguf");assertTrue("CI must stage the real GGUF",external.isFile)
   val root=File(ctx.filesDir,"models").apply {mkdirs()};val local=File(root,"active.gguf");external.copyTo(local,true)
   val digest=MessageDigest.getInstance("SHA-256");local.inputStream().use {i->val buffer=ByteArray(65536);while(true){val n=i.read(buffer);if(n<0)break;digest.update(buffer,0,n)}}
-  val sha=digest.digest().joinToString(""){"%02x".format(it)};assertEquals("74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",sha)
+  val sha=digest.digest().joinToString(""){"%02x".format(it)}
+  // Fixed allowlist: instrumentation may select an independently pinned model, not supply arbitrary hashes.
+  val variant=InstrumentationRegistry.getArguments().getString("chronicle_release_model")?:"baseline"
+  val expected=when(variant){
+   "baseline"->"74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+   "dense"->"d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5"
+   "moe"->"07cab5a4beb9a62c5c3c917c633a70748c6bb703075bcff06b92c673f7643bfd"
+   else->error("Unknown release model variant")
+  }
+  assertEquals(expected,sha)
   ctx.getSharedPreferences("inference",0).edit().putString("sha",sha).putBoolean("auto-load-chat",true).putInt("threads",2).putInt("context",512).commit()
 
   waitForWelcome()
@@ -231,7 +240,7 @@ class ReleaseSmokeTest {
   screenshot("release-real-county-chat")
   val db=SQLiteDatabase.openDatabase(ctx.getDatabasePath("chronicle.db").path,null,SQLiteDatabase.OPEN_READONLY)
   db.use {d->assertTrue(d.rawQuery("SELECT content FROM dialogues WHERE role='assistant' AND source='model'",null).use {it.moveToFirst()&&it.getString(0).isNotBlank()})}
-  println("RELEASE_MINIFIED_MAP_DATABASE_AND_REAL_MODEL_CHAT=true AUTO_LOAD_ON_FIRST_SEND=true sha=$sha")
+  println("RELEASE_MINIFIED_MAP_DATABASE_AND_REAL_MODEL_CHAT=true AUTO_LOAD_ON_FIRST_SEND=true model=$variant sha=$sha")
  }
 }
 

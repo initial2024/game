@@ -21,3 +21,7 @@ Era-preserving A+ import, fictional era identities and institutional reform, syn
 The experimental engine must be tested in the actual optimized release configuration and the target ARM64 hardware before promotion. MobileMoE PTE is distinct, gated by its official license/access and a compatible backend; no weights are bundled or downloaded without authorization. The final intended model scope is not yet satisfied.
 
 Do not publish or claim an APK is available until the same-source required jobs and signature checks have passed and the actual manifest and file have been verified.
+
+## Optimized model verification
+
+The separate optimized model workflow verifies the pinned patched candidate with baseline Qwen2.5, Qwen3 Dense, and Huihui MoE in independent minified APK emulator runs. Each requires pinned SHA-256 and byte count, actual in-game local response saved in the database, and map recovery after process restart. It uses development signing, publishes reports only, and does not promote or distribute an engine. The current stable signing job remains unchanged.
