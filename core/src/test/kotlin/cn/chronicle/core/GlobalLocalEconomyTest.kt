@@ -27,4 +27,13 @@ class GlobalLocalEconomyTest {
   assertEquals(n,SaveJson.decodeFromString(GlobalCampaign.serializer(),SaveJson.encodeToString(GlobalCampaign.serializer(),n)))
   assertFails{GlobalLocalEconomy.verify(atlas,n.copy(cityTrends=mapOf("bad" to GlobalLocalTrend())))}
  }
+ @Test fun hugeWeightProductsNeverOverflow(){
+  val weights=mapOf("a" to 3000000000L,"b" to 1000000000L,"c" to 1L)
+  val result=GlobalLocalEconomy.distribute(100000000000L,weights)
+  assertEquals(100000000000L,result.values.sum())
+  assertTrue(result.values.all{it>=0})
+  assertTrue(result.getValue("a")>result.getValue("b"))
+  assertEquals(result,GlobalLocalEconomy.distribute(100000000000L,weights.toList().reversed().toMap()))
+ }
+
 }

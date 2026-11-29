@@ -6,10 +6,13 @@ import kotlinx.serialization.Serializable
 @Serializable data class GlobalLocalTrend(val weight:Int=1000,val prosperity:Int=40,val lastIncome:Long=0)
 object GlobalLocalEconomy {
  data class Census(val regions:Map<String,Long>,val cities:Map<String,Long>,val unallocated:Map<String,Long>)
- private fun distribute(total:Long,weights:Map<String,Long>):Map<String,Long>{
+ internal fun distribute(total:Long,weights:Map<String,Long>):Map<String,Long>{
   if(weights.isEmpty())return emptyMap()
   val sum=weights.values.sum()
-  val result=weights.mapValues{(_,w)->total*w/sum}.toMutableMap()
+  require(total>=0&&weights.values.all{it>0}&&sum>0)
+  val result=weights.mapValues{(_,w)->
+   if(total<=Long.MAX_VALUE/w)total*w/sum else java.math.BigInteger.valueOf(total).multiply(java.math.BigInteger.valueOf(w)).divide(java.math.BigInteger.valueOf(sum)).longValueExact()
+  }.toMutableMap()
   val remaining=(total-result.values.sum()).toInt()
   for(id in weights.keys.sorted().take(remaining))result[id]=result.getValue(id)+1
   return result
@@ -46,7 +49,8 @@ object GlobalLocalEconomy {
  fun evolve(atlas:GlobalAtlas,closing:GlobalCampaign,next:GlobalCampaign):GlobalCampaign{
   val oldOwners=GlobalCampaignEngine.owners(atlas,closing)
   val owners=GlobalCampaignEngine.owners(atlas,next)
-  val contested=closing.annualContested+closing.wars.map{it.target}+next.wars.map{it.target}
+  val closingContested=closing.annualContested+closing.wars.map{it.target}
+  val contested=closingContested+next.wars.map{it.target}
   fun step(old:GlobalLocalTrend,owner:String?,region:String?,development:Int,buildings:Int,last:Long):GlobalLocalTrend{
    if(owner==null||region==null)return old.copy(lastIncome=0)
    val state=next.countries.getValue(owner)
@@ -59,7 +63,7 @@ object GlobalLocalEconomy {
   }
   val regions=atlas.regions.associate{r->
    val level=next.regionalDevelopment[r.id]?:0
-   val net=GlobalRegionalEconomy.net(GlobalRegionalEconomy.profile(closing.seed,r.id),closing.regionalDevelopment[r.id]?:0,r.id in (closing.annualContested+closing.wars.map{it.target}))
+   val net=GlobalRegionalEconomy.net(GlobalRegionalEconomy.profile(closing.seed,r.id),closing.regionalDevelopment[r.id]?:0,r.id in closingContested)
    r.id to step(closing.regionTrends[r.id]?:GlobalLocalTrend(),owners[r.id],r.id,level,next.construction["region:"+r.id]?.values?.sum()?:0,net)
   }
   val cities=atlas.cities.associate{city->
@@ -68,7 +72,8 @@ object GlobalLocalEconomy {
   return next.copy(regionTrends=regions,cityTrends=cities)
  }
  fun verify(atlas:GlobalAtlas,c:GlobalCampaign){
-  require(c.regionTrends.keys.all{key->atlas.regions.any{it.id==key}}&&c.cityTrends.keys.all{key->atlas.cities.any{it.id==key}})
+  val regionIds=atlas.regions.map{it.id}.toHashSet();val cityIds=atlas.cities.map{it.id}.toHashSet()
+  require(c.regionTrends.keys.all{it in regionIds}&&c.cityTrends.keys.all{it in cityIds})
   require((c.regionTrends.values+c.cityTrends.values).all{it.weight in 100..100000&&it.prosperity in 0..100&&it.lastIncome in 0..100})
  }
 }
