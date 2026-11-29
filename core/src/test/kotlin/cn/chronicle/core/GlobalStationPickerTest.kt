@@ -9,6 +9,7 @@ class GlobalStationPickerTest {
   assertNull(GlobalStationPicker.region(atlas,c,AtlasSelection("region","rb")))
   assertNull(GlobalStationPicker.region(atlas,c,AtlasSelection("city","cx")))
   assertNull(GlobalStationPicker.region(atlas,c,AtlasSelection("country","a")))
-  assertNull(GlobalStationPicker.region(atlas,c.copy(annualContested=setOf("ra")),AtlasSelection("region","ra")))
+  assertEquals("ra",GlobalStationPicker.region(atlas,c.copy(annualContested=setOf("ra")),AtlasSelection("region","ra")))
+  assertNull(GlobalStationPicker.region(atlas,c.copy(wars=listOf(GlobalWar("b","a","ra",1000))),AtlasSelection("region","ra")))
  }
 }

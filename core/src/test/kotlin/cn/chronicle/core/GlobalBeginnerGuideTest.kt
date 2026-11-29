@@ -19,6 +19,6 @@ class GlobalBeginnerGuideTest{
  @Test fun guideDoesNotRecommendUnaffordableOrContestedConstruction(){
   val c=game()
   assertEquals("country",GlobalBeginnerGuide.next(atlas,c.copy(countries=c.countries.mapValues{(_,n)->n.copy(treasury=0)})).action)
-  assertEquals("country",GlobalBeginnerGuide.next(atlas,c.copy(annualContested=setOf("ra"))).action)
+  assertEquals("country",GlobalBeginnerGuide.next(atlas,c.copy(wars=listOf(GlobalWar("b","a","ra",1000)))).action)
  }
 }

@@ -36,4 +36,20 @@ class GlobalDevelopmentUnitTest {
   assertTrue(recreated.units.single().id>id)
   GlobalCampaignEngine.verify(atlas,recreated,hash)
  }
+ @Test fun readinessSupplyChargesExactCostAndRejectsLockedOrForeignUnits(){
+  val c=GlobalCampaignEngine.create(atlas,hash,"a","古代",1000,42)
+  val built=GlobalUnitEngine.create(atlas,c,"ra","甲")
+  val id=built.units.single().id
+  val depleted=built.copy(units=built.units.map{it.copy(readiness=85)},annualContested=setOf("ra"))
+  val plan=GlobalUnitEngine.supplyPlan(atlas,depleted,id)
+  assertEquals(15,plan.gain);assertEquals(8L,plan.cost);assertNull(plan.problem)
+  val restored=GlobalUnitEngine.supply(atlas,depleted,id)
+  assertEquals(100,restored.units.single().readiness)
+  assertEquals(depleted.countries.getValue("a").treasury-8,restored.countries.getValue("a").treasury)
+  assertFails{GlobalUnitEngine.supply(atlas,restored,id)}
+  assertFails{GlobalUnitEngine.supply(atlas,depleted.copy(marches=listOf(GlobalMarch(id,listOf("ra2")))),id)}
+  assertFails{GlobalUnitEngine.supply(atlas,depleted.copy(wars=listOf(GlobalWar("b","a","ra",1000))),id)}
+  assertFails{GlobalUnitEngine.supply(atlas,depleted.copy(warOwners=mapOf("ra" to "b")),id)}
+ }
+
 }

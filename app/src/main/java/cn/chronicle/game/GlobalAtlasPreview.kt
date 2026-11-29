@@ -33,10 +33,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
-@Composable internal fun GlobalAtlasPreview(atlas:GlobalAtlas,hash:String,initial:GlobalCampaign?,powerFantasy:Boolean=false,persist:suspend (GlobalCampaign)->Unit,localNarrate:suspend (String)->String,localChat:suspend (GlobalRoleCard,String)->String,onImportMap:(()->Unit)?=null,mapLoading:Boolean=false,mapError:String="",preset:BuiltinAtlasPreset?=null,modelSettings:(@Composable ()->Unit)?=null,onClose:()->Unit){
+@Composable internal fun GlobalAtlasPreview(atlas:GlobalAtlas,hash:String,initial:GlobalCampaign?,powerFantasy:Boolean=false,persist:suspend (GlobalCampaign)->Unit,localNarrate:suspend (String)->String,localChat:suspend (GlobalRoleCard,String)->String,onImportMap:((String,Int)->Unit)?=null,mapLoading:Boolean=false,mapError:String="",preset:BuiltinAtlasPreset?=null,importScenario:AtlasScenario?=null,modelSettings:(@Composable ()->Unit)?=null,onClose:()->Unit){
  val scope=rememberCoroutineScope();var campaign by remember(hash){mutableStateOf(initial)};var saving by remember(hash){mutableStateOf(false)};var failure by remember(hash){mutableStateOf("")}
  var personName by remember(hash){mutableStateOf(GlobalAppointments.name(kotlin.random.Random.nextLong()))};var personRole by remember(hash){mutableStateOf("君主")};var personAge by remember(hash){mutableStateOf(kotlin.random.Random.nextInt(18,66).toString())};var showLife by remember(hash){mutableStateOf(false)};var showPerks by remember(hash){mutableStateOf(false)};var showWar by remember(hash){mutableStateOf(false)};var confirmWar by remember(hash){mutableStateOf<String?>(null)};var attackUnits by remember(hash){mutableStateOf<Set<Int>>(emptySet())}
- var era by remember(hash){mutableStateOf(initial?.era?:preset?.era?:"架空")};var year by remember(hash){mutableStateOf((initial?.year?:preset?.year?:1000).toString())};var newName by remember(hash){mutableStateOf("")}
+ var era by remember(hash){mutableStateOf(initial?.era?:preset?.era?:importScenario?.era?:"架空")};var year by remember(hash){mutableStateOf((initial?.year?:preset?.year?:importScenario?.year?:1000).toString())};var newName by remember(hash){mutableStateOf("")}
  var showNeighbors by remember(hash){mutableStateOf(false)}
  var showControls by remember(hash){mutableStateOf(false)}
  var manageTarget by remember(hash){mutableStateOf<String?>(null)}
@@ -187,12 +187,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   }
  },{showGuide=false})
  if(showConstruction)campaign?.let{game->GlobalConstructionDialog(atlas,game,manageTarget,saving,{op->change{op(game)}},{showConstruction=false;manageTarget=null;appointFirst=false},appointFirst)}
- if(showImportMap)AlertDialog(onDismissRequest={showImportMap=false},title={Text("导入自定义地图")},text={Text("支持 A+ .map 和兼容 ZIP 地图。导入后切换至该地图对应的纪年；原地图及已保存的历史不删除、不覆盖。")},confirmButton={TextButton(onClick={showImportMap=false;onImportMap?.invoke()},enabled=!saving&&!mapLoading,modifier=Modifier.testTag("global-custom-import-confirm")){Text("选择文件")}},dismissButton={TextButton(onClick={showImportMap=false}){Text("取消")}})
+ if(showImportMap)AlertDialog(onDismissRequest={showImportMap=false},title={Text("导入自定义地图")},text={Text("支持 A+ .map 和兼容 ZIP 地图。新地图沿用当前时代和开局年份；已有存档优先恢复原时代与年份。地图边界仍以文件为准。")},confirmButton={TextButton(onClick={showImportMap=false;onImportMap?.invoke(campaign?.era?:era,campaign?.year?.coerceIn(-5000,3000)?:year.toIntOrNull()?.coerceIn(-5000,3000)?:1000)},enabled=!saving&&!mapLoading,modifier=Modifier.testTag("global-custom-import-confirm")){Text("选择文件")}},dismissButton={TextButton(onClick={showImportMap=false}){Text("取消")}})
  if(showSetup&&campaign==null)AlertDialog(onDismissRequest={if(!saving)showSetup=false},title={Text("统一开局设置",modifier=Modifier.testTag("global-setup-title"))},text={Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
   Text("本国："+countryName(home),style=MaterialTheme.typography.titleMedium)
   Text(if(powerFantasy)"爽文模式 · 独立存档"else"标准模式 · 独立存档")
   if(preset!=null){Text(preset.label,modifier=Modifier.testTag("global-setup-preset"),style=MaterialTheme.typography.titleSmall);Text("底图确定时代与开局年份。返回地图选择可切换历史剧本；初始人口与经济仍为模拟值。",style=MaterialTheme.typography.bodySmall)}else{
-   Text("自定义底图疆域以原文件为准，修改时代或年份不会替换地图。",style=MaterialTheme.typography.bodySmall)
+   Text("当前时代：$era · 开局年份：$year。自定义底图疆域以原文件为准，修改时代或年份不会替换地图。",modifier=Modifier.testTag("global-setup-preset"),style=MaterialTheme.typography.bodySmall)
    Row(Modifier.horizontalScroll(rememberScrollState())){GlobalCampaignEngine.eras.forEach{e->FilterChip(era==e,{era=e},label={Text(e)},enabled=!saving)}}
    OutlinedTextField(year,{year=it.take(6)},label={Text("开局年份（公元前用负数）")},singleLine=true,enabled=!saving)
   }

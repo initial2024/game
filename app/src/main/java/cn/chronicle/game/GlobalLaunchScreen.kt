@@ -29,6 +29,9 @@ import kotlinx.coroutines.*
  var entries by remember{mutableStateOf<List<StoredAtlasEntry>>(emptyList())}
  var listError by remember{mutableStateOf("")}
  var showStored by rememberSaveable{mutableStateOf(false)}
+ var importEra by rememberSaveable{mutableStateOf("古代")}
+ var importYear by rememberSaveable{mutableStateOf("-200")}
+ fun setImportPreset(preset:BuiltinAtlasPreset){importEra=preset.era;importYear=preset.year.toString()}
  LaunchedEffect(store,active?.hash,busy){
   if(active==null&&!busy){entries=emptyList();listError="";try{entries=withContext(Dispatchers.IO){store.listStored()}}catch(e:CancellationException){throw e}catch(e:Exception){listError=e.message?:"读取地图列表失败"}}
  }
@@ -40,7 +43,7 @@ import kotlinx.coroutines.*
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
   if(uri!=null)open{
    val name=runCatching{context.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{cursor->if(cursor.moveToFirst())cursor.getString(0)else null}}.getOrNull()
-   context.contentResolver.openInputStream(uri)?.let{store.import(it,name)}?:error("无法打开文件")
+   context.contentResolver.openInputStream(uri)?.let{store.import(it,name,AtlasScenario(importEra,requireNotNull(importYear.toIntOrNull())))}?:error("无法打开文件")
   }
  }
  LaunchedEffect(Unit){if(resume)open{store.open()}}
@@ -51,7 +54,7 @@ import kotlinx.coroutines.*
     persist={c->withContext(Dispatchers.IO){store.save(saved.atlas,saved.hash,c)};active=saved.copy(campaign=c)},
     localNarrate={facts->withContext(Dispatchers.IO){vm.models.ensureLoadedForChat();vm.models.narrate(facts)}},
     localChat={card,q->withContext(Dispatchers.IO){vm.models.ensureLoadedForChat();vm.models.globalChat(card,q)}},
-    onImportMap={picker.launch(arrayOf("*/*"))},mapLoading=busy,mapError=error,preset=saved.preset,
+    onImportMap={era,year->importEra=era;importYear=year.toString();picker.launch(arrayOf("*/*"))},mapLoading=busy,mapError=error,preset=saved.preset,importScenario=saved.scenario,
     modelSettings={ModelPanel(vm,compact=true)},
     onClose={active=null;resume=false;error=""})
   }
@@ -68,10 +71,13 @@ import kotlinx.coroutines.*
    ChronicleRuleSwitch("爽文模式（独立存档）",power,!busy){entries=emptyList();power=it}
    Button(onClick={open{store.open()}},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-root-resume")){Text("继续全球纪年 / 默认地图")}
    for(preset in BuiltinAtlasPreset.entries){
-    OutlinedButton(onClick={open{store.openBuiltin(preset)}},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-root-${preset.key}")){Text(preset.label)}
+    OutlinedButton(onClick={setImportPreset(preset);open{store.openBuiltin(preset)}},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-root-${preset.key}")){Text(preset.label)}
    }
    Text("历史剧本使用对应年份的近似历史疆域；没有完整古代省界和城市统计，未确认区域保留空白。")
-   OutlinedButton(onClick={picker.launch(arrayOf("*/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("global-root-import")){Text("导入自定义地图")}
+   Text("自定义地图时代",style=MaterialTheme.typography.titleMedium)
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){for(preset in BuiltinAtlasPreset.entries)FilterChip(importEra==preset.era,{setImportPreset(preset)},label={Text(preset.era)},enabled=!busy)}
+   OutlinedTextField(importYear,{importYear=it.take(6)},label={Text("自定义地图开局年份")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
+   OutlinedButton(onClick={picker.launch(arrayOf("*/*"))},enabled=!busy&&importYear.toIntOrNull()?.let{it in -5000..3000}==true,modifier=Modifier.fillMaxWidth().testTag("global-root-import")){Text("导入自定义地图")}
    Text("支持 A+ .map / 兼容 ZIP。导入不会覆盖其他地图的纪年。")
    val custom=entries.filter{it.preset==null}
    if(custom.isNotEmpty()){

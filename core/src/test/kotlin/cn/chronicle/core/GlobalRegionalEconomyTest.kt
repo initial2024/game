@@ -68,7 +68,8 @@ class GlobalRegionalEconomyTest{
   val captured=remitted.copy(warOwners=mapOf("rb" to "a"))
   assertEquals(25L,GlobalRegionalFinance.totalByOwner(captured,GlobalCampaignEngine.owners(atlas,captured))["a"])
   assertFails{GlobalRegionalFinance.transfer(atlas,captured,"rb",1,false)}
-  assertFails{GlobalRegionalFinance.transfer(atlas,remitted.copy(annualContested=setOf("rb")),"rb",1,true)}
+  assertEquals(26L,GlobalRegionalFinance.balance(GlobalRegionalFinance.transfer(atlas,remitted.copy(annualContested=setOf("rb")),"rb",1,true),"rb"))
+  assertFails{GlobalRegionalFinance.transfer(atlas,remitted.copy(wars=listOf(GlobalWar("a","b","rb",1000))),"rb",1,true)}
   GlobalCampaignEngine.verify(atlas,remitted,hash)
   val encoded=SaveJson.encodeToString(GlobalCampaign.serializer(),remitted)
   assertEquals(remitted,SaveJson.decodeFromString(GlobalCampaign.serializer(),encoded))

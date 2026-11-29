@@ -106,7 +106,7 @@ class GlobalCampaignDeviceTest {
    val committed=java.util.concurrent.atomic.AtomicReference<GlobalCampaign?>(null)
    val importRequested=java.util.concurrent.atomic.AtomicBoolean(false)
    compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){
-    GlobalAtlasPreview(built.atlas,built.hash,null,false,{next->withContext(Dispatchers.IO){store.save(built.atlas,built.hash,next)};committed.set(next)},{error("No model installed")},{_,_->error("No model installed")},onImportMap={importRequested.set(true)},onClose={})
+    GlobalAtlasPreview(built.atlas,built.hash,null,false,{next->withContext(Dispatchers.IO){store.save(built.atlas,built.hash,next)};committed.set(next)},{error("No model installed")},{_,_->error("No model installed")},onImportMap={_,_->importRequested.set(true)},onClose={})
    }}
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
    compose.onNodeWithTag("global-custom-import").performScrollTo().performClick()
@@ -279,6 +279,21 @@ class GlobalCampaignDeviceTest {
    compose.onNodeWithTag("global-guide-open").performClick()
    compose.onNodeWithTag("global-guide-close").performClick()
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
+  }finally{root.deleteRecursively()}
+ }
+
+ @Test fun importedScenarioKeepsEraAndExistingCampaign(){
+  val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+  val slot=99101;val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
+  try{
+   val store=GlobalAtlasStore(ctx,slot);val saved=store.import(map().inputStream(),"古代.map",AtlasScenario("古代",-200))
+   assertEquals(AtlasScenario("古代",-200),store.open()!!.scenario)
+   val power=GlobalAtlasStore(ctx,slot,true)
+   power.import(map().inputStream(),"现代.map",AtlasScenario("现代",2022))
+   assertEquals(AtlasScenario("古代",-200),store.open()!!.scenario)
+   val c=GlobalCampaignEngine.create(saved.atlas,saved.hash,"A","古代",-200,42)
+   store.save(saved.atlas,saved.hash,c)
+   assertEquals(c,store.import(map().inputStream(),"同一地图",AtlasScenario("现代",2022)).campaign)
   }finally{root.deleteRecursively()}
  }
 

@@ -12,7 +12,8 @@ class GlobalConstructionTest{
   assertEquals(1,GlobalConstruction.level(n,"city:ca","FARM"));assertEquals(1,GlobalConstruction.level(n,"region:ra","FARM"))
   assertEquals(4L,GlobalConstruction.income(atlas,n,GlobalCampaignEngine.owners(atlas,n))["a"])
   assertFails{GlobalConstruction.build(atlas,c,keys+"region:rb","FARM")}
-  assertFails{GlobalConstruction.build(atlas,c.copy(annualContested=setOf("ra")),keys,"FARM")}
+  assertEquals(1,GlobalConstruction.level(GlobalConstruction.build(atlas,c.copy(annualContested=setOf("ra")),keys,"FARM"),"region:ra","FARM"))
+  assertFails{GlobalConstruction.build(atlas,c.copy(wars=listOf(GlobalWar("b","a","ra",1000))),keys,"FARM")}
   assertFails{GlobalConstruction.build(atlas,c,keys,"FARM",true)}
   val granted=GlobalRegionalFinance.transfer(atlas,c,"ra",24,true)
   val local=GlobalConstruction.build(atlas,granted,keys,"FARM",true)

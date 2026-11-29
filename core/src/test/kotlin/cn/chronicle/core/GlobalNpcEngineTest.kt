@@ -23,4 +23,18 @@ class GlobalNpcEngineTest{
   assertEquals(2,developed.units.size)
   GlobalCampaignEngine.verify(atlas,developed,hash)
  }
+ @Test fun monthlyRecruitmentWorksAtOrdinaryStartingBudget(){
+  val c=GlobalCampaignEngine.create(atlas,hash,"n0","古代",1000,42)
+  assertEquals(c,GlobalNpcEngine.advanceMilitary(atlas,c))
+  val enabled=c.copy(autonomousWorld=true)
+  val next=GlobalNpcEngine.advanceMilitary(atlas,enabled)
+  assertEquals(2,next.units.size)
+  assertEquals(enabled.countries.getValue("n0"),next.countries.getValue("n0"))
+  assertEquals(enabled.countries.getValue("n1").treasury-30,next.countries.getValue("n1").treasury)
+  val supplied=GlobalNpcEngine.advanceMilitary(atlas,next)
+  assertTrue(supplied.units.all{it.readiness==70})
+  assertEquals(2,supplied.units.size)
+  GlobalCampaignEngine.verify(atlas,supplied,hash)
+ }
+
 }
