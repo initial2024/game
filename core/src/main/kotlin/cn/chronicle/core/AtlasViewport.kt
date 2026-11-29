@@ -17,6 +17,12 @@ class AtlasViewport(val width:Double,val height:Double){
   val hx=min(180.0,width/(2*s));val hy=min(90.0,height/(2*s))
   return AtlasCamera(z,camera.centerX.coerceIn(hx,360.0-hx),camera.centerY.coerceIn(hy,180.0-hy))
  }
+ fun fit(bounds:AtlasFocusBounds):AtlasCamera{
+  val spanX=(bounds.right-bounds.left).coerceAtLeast(6.0)
+  val spanY=(bounds.bottom-bounds.top).coerceAtLeast(6.0)
+  val targetScale=min(width/(spanX*1.40+8.0),height/(spanY*1.40+8.0))
+  return clamp(AtlasCamera(targetScale/cover,(bounds.left+bounds.right)/2,(bounds.top+bounds.bottom)/2))
+ }
  fun origin(camera:AtlasCamera):Pair<Double,Double>{val c=clamp(camera);val s=scale(c);return width/2-c.centerX*s to height/2-c.centerY*s}
  fun screen(camera:AtlasCamera,point:AtlasPoint):Pair<Double,Double>{val (x,y)=origin(camera);val s=scale(camera);return x+(point.lon+180)*s to y+(90-point.lat)*s}
  fun point(camera:AtlasCamera,x:Double,y:Double):AtlasPoint?{val (ox,oy)=origin(camera);val s=scale(camera);val lon=(x-ox)/s-180;val lat=90-(y-oy)/s;return if(lon in -180.000001..180.000001&&lat in -90.000001..90.000001)AtlasPoint(lon.coerceIn(-180.0,180.0),lat.coerceIn(-90.0,90.0))else null}

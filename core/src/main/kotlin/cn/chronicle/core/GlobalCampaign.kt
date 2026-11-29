@@ -160,7 +160,8 @@ object GlobalCampaignEngine {
   val society=GlobalSocialEngine.advance(civic)
   val family=GlobalFamilyEngine.advance(society)
   val life=GlobalLifeEngine.advance(family)
-  val autonomous=GlobalNpcEngine.advance(atlas,life,blockedSeaTrade)
+  val restored=GlobalStateSuccession.advanceNpc(atlas,life)
+  val autonomous=GlobalNpcEngine.advance(atlas,restored,blockedSeaTrade)
   return GlobalRegionalEconomy.advanceNpc(atlas,autonomous,updated.annualContested+updated.wars.map{it.target})
  }
 }

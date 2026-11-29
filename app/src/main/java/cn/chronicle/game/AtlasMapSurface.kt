@@ -14,12 +14,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import cn.chronicle.core.*
 
 private data class AtlasShape(val region:String,val path:Path)
-@Composable internal fun AtlasMapSurface(atlas:GlobalAtlas,regionOwner:Map<String,String>,home:String,selected:String,showCities:Boolean,showUnits:Boolean,warTargets:Set<String>,units:List<GlobalUnit>,camera:MutableState<AtlasCamera>,onPick:(AtlasSelection)->Unit,modifier:Modifier=Modifier,campaign:GlobalCampaign?=null,layer:String="疆域",showNames:Boolean=true,movingUnit:Int?=null){
+@Composable internal fun AtlasMapSurface(atlas:GlobalAtlas,regionOwner:Map<String,String>,home:String,selected:String,showCities:Boolean,showUnits:Boolean,warTargets:Set<String>,units:List<GlobalUnit>,camera:MutableState<AtlasCamera>,onPick:(AtlasSelection)->Unit,modifier:Modifier=Modifier,campaign:GlobalCampaign?=null,layer:String="疆域",showNames:Boolean=true,movingUnit:Int?=null,focusBounds:AtlasFocusBounds?=null,focusCountry:String="",focusRevision:Int=0){
+ var viewportSize by remember{mutableStateOf(IntSize.Zero)}
+ LaunchedEffect(focusCountry,focusRevision,viewportSize){val b=focusBounds;if(b!=null&&viewportSize.width>0&&viewportSize.height>0)camera.value=AtlasViewport(viewportSize.width.toDouble(),viewportSize.height.toDouble()).fit(b)}
  val index=remember(atlas,regionOwner){AtlasHitIndex(atlas,regionOwner)}
  val shapes=remember(atlas){atlas.regions.flatMap{r->r.polygons.map{poly->
   val path=Path().apply{fillType=PathFillType.EvenOdd;poly.rings.forEach{ring->val first=ring.first();moveTo((first.lon+180).toFloat(),(90-first.lat).toFloat());ring.drop(1).forEach{lineTo((it.lon+180).toFloat(),(90-it.lat).toFloat())};close()}}
@@ -34,7 +38,7 @@ private data class AtlasShape(val region:String,val path:Path)
  val livePick by rememberUpdatedState(onPick)
  val liveCities by rememberUpdatedState(showCities)
  val liveSelected by rememberUpdatedState(selected)
- Canvas(modifier.clipToBounds().testTag("global-atlas-map")
+ Canvas(modifier.clipToBounds().onSizeChanged{viewportSize=it}.testTag("global-atlas-map")
   .pointerInput(atlas){detectTransformGestures{center,drag,factor,_->if(size.width>0&&size.height>0){val view=AtlasViewport(size.width.toDouble(),size.height.toDouble());camera.value=view.move(camera.value,center.x.toDouble(),center.y.toDouble(),drag.x.toDouble(),drag.y.toDouble(),factor.toDouble())}}}
   .pointerInput(atlas,regionOwner){detectTapGestures{pos->if(size.width>0&&size.height>0){
    val view=AtlasViewport(size.width.toDouble(),size.height.toDouble());val cam=view.clamp(camera.value)

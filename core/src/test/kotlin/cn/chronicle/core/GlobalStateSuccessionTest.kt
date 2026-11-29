@@ -33,6 +33,26 @@ class GlobalStateSuccessionTest{
   GlobalCampaignEngine.verify(atlas,restored,hash)
   assertEquals(restored,SaveJson.decodeFromString(GlobalCampaign.serializer(),SaveJson.encodeToString(GlobalCampaign.serializer(),restored)))
  }
+ @Test fun npcCanRestoreAnotherCountryWithoutTouchingPlayerLand(){
+  val world=GlobalAtlas(listOf(AtlasCountry("a","A",listOf(square(0.0))),AtlasCountry("b","B",listOf(square(1.0))),AtlasCountry("c","C",listOf(square(2.0)))),listOf(AtlasRegion("ra","A","a",listOf(square(0.0))),AtlasRegion("rb","B","b",listOf(square(1.0))),AtlasRegion("rc","C","c",listOf(square(2.0)))),emptyList(),emptyList(),false)
+  var c=GlobalCampaignEngine.create(world,hash,"a","古代",1000,42)
+  c=c.copy(stateSuccession=true,autonomousWorld=true,warOwners=mapOf("rb" to "c"),fallenStates=setOf("b"),stateHistory=listOf(GlobalStateRecord("b",999,0,false)),countries=c.countries+("c" to c.countries.getValue("c").copy(treasury=1000,stability=80)))
+  assertNotNull(GlobalStateSuccession.restoreProblem(world,c,"rb"))
+  val direct=GlobalStateSuccession.restoreFor(world,c,"rb","c")
+  assertEquals("b",GlobalCampaignEngine.owners(world,direct)["rb"])
+  assertEquals("c",direct.stateHistory.last().sponsor)
+  assertEquals(c.countries.getValue("a"),direct.countries.getValue("a"))
+  assertEquals(950L,direct.countries.getValue("c").treasury)
+  assertEquals(c.countries.values.sumOf{it.population},direct.countries.values.sumOf{it.population})
+  assertEquals(60,GlobalNpcEngine.relation(direct,"c","b"))
+  GlobalCampaignEngine.verify(world,direct,hash)
+  val autonomous=(0L..100L).asSequence().map{GlobalStateSuccession.advanceNpc(world,c.copy(seed=it))}.first{it.fallenStates.isEmpty()}
+  assertEquals("c",autonomous.stateHistory.last().sponsor)
+  GlobalCampaignEngine.verify(world,autonomous,hash)
+  val playerHeld=c.copy(warOwners=mapOf("rb" to "a"))
+  assertEquals(playerHeld,GlobalStateSuccession.advanceNpc(world,playerHeld))
+  assertEquals(c.copy(autonomousWorld=false),GlobalStateSuccession.advanceNpc(world,c.copy(autonomousWorld=false)))
+ }
  @Test fun playerLastRegionProtectedAndLegacyModeUnchanged(){
   val c=GlobalStateSuccession.setEnabled(atlas,game(),true)
   assertNotNull(GlobalWarEngine.problem(atlas,c,"ra",attacker="b"))

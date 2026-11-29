@@ -44,7 +44,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var picked by remember(atlas){mutableStateOf<AtlasSelection?>(null)}
  var home by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
  var tab by remember(atlas){mutableStateOf("国家")}
- val camera=remember(atlas){mutableStateOf(AtlasCamera())}
+ val camera=remember(atlas){mutableStateOf(AtlasCamera(.0001))}
+ var nearby by remember(hash){mutableStateOf(true)}
+ var focusRevision by remember(hash){mutableStateOf(0)}
  var showCities by remember(atlas){mutableStateOf(true)}
  var showUnitMarkers by remember(atlas){mutableStateOf(true)}
  var layer by remember(atlas){mutableStateOf("疆域")}
@@ -53,9 +55,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  var movingUnit by remember(hash){mutableStateOf<Int?>(null)}
  var moveRegion by remember(hash){mutableStateOf<String?>(null)}
  BackHandler {if(!saving){playing=false;when{showOverview->showOverview=false;showHistory->showHistory=false;moveRegion!=null->moveRegion=null;movingUnit!=null->movingUnit=null;showSearch->showSearch=false;showCivic->showCivic=false;showDevelopment->showDevelopment=false;showUnits->showUnits=false;showChronicle->showChronicle=false;chatCountry!=null->chatCountry=null;showSea->showSea=false;confirmWar!=null->{confirmWar=null;attackUnits=emptySet()};showWar->showWar=false;showPerks->showPerks=false;showLife->showLife=false;picked!=null->picked=null;else->onClose()}}}
- var selected by remember(atlas){mutableStateOf("")}
+ var selected by remember(atlas){mutableStateOf(initial?.home.orEmpty())}
  var query by remember(atlas){mutableStateOf("")}
  val regionOwner=remember(atlas,campaign?.regionOwners,campaign?.warOwners){GlobalCampaignEngine.owners(atlas,campaign)}
+ val focusCountry=selected.ifBlank{home}
+ val focusBounds=remember(atlas,regionOwner,focusCountry,nearby){if(nearby&&focusCountry.isNotEmpty())AtlasCountryFocus.bounds(atlas,regionOwner,focusCountry)else null}
  val borders=remember(atlas){GlobalBorderIndex(atlas)}
  val regions=remember(atlas){atlas.regions.associateBy{it.id}}
  val cities=remember(atlas){atlas.cities.associateBy{it.id}}
@@ -66,7 +70,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   val unit=movingUnit;val game=campaign
   if(unit!=null&&game!=null){val target=if(s.kind=="region")s.id else if(s.kind=="city")cities[s.id]?.regionId else null
    if(target!=null&&regionOwner[target]==game.home&&game.units.any{it.id==unit&&it.owner==game.home&&it.region!=target}){if(GlobalMarchEngine.locked(game,unit))failure="该编制已受命"else if(GlobalMarchEngine.route(atlas,game,unit,target,borders).isEmpty())failure="没有连续的本国陆地通路"else{moveRegion=target;failure=""}}else if(target!=null&&regionOwner[target]!=game.home){val reason=GlobalWarEngine.problem(atlas,game,target,borders)?:GlobalWarEngine.unitProblem(atlas,game,target,unit,borders);if(reason==null){attackUnits=setOf(unit);confirmWar=target;movingUnit=null;failure=""}else failure=reason}else failure="请选择另一处本国驻地或相邻外国领地";return}
-  picked=s;selected=owner(s).orEmpty()
+  picked=s;val id=owner(s).orEmpty();if(id!=selected){selected=id;if(nearby)focusRevision++}
  }
  fun countryName(id:String?)=campaign?.countries?.get(id)?.name?:countries[id]?.sourceName?.ifBlank{id.orEmpty()}?:"待确认归属"
  val dialogOpen=showOverview||showHistory||showSearch||showCivic||showDevelopment||showUnits||showChronicle||showLife||showPerks||showWar||showSea||chatCountry!=null||confirmWar!=null||moveRegion!=null||movingUnit!=null||picked!=null
@@ -103,22 +107,24 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     if(c.powerFantasy)TextButton(onClick={showPerks=true},enabled=!saving){Text("爽文特权设置")}
    }
   }?:Text("点选国家开始 · ${atlas.countries.size}国 · ${atlas.regions.size}区域 · 架空初始国情",style=MaterialTheme.typography.bodySmall)
+  if(nearby&&focusCountry.isNotEmpty())Text(if(focusBounds!=null)"周边视图 · "+countryName(focusCountry)else "该国暂无领地；可切换全球或选择其他国家",style=MaterialTheme.typography.labelSmall)
   if(failure.isNotBlank())Text(failure,modifier=Modifier.testTag("global-atlas-error"),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall,maxLines=2)
   if(movingUnit!=null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("点本国安排分段行军 · 点外国预览争夺",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium);TextButton(onClick={movingUnit=null;moveRegion=null}){Text("取消调防")}}
   Box(Modifier.weight(1f).fillMaxWidth()){
-   AtlasMapSurface(atlas,regionOwner,home,selected,showCities,showUnitMarkers,campaign?.wars?.map{it.target}?.toSet().orEmpty(),campaign?.units.orEmpty(),camera,::select,Modifier.fillMaxSize(),campaign,layer,showNames,movingUnit)
+   AtlasMapSurface(atlas,regionOwner,home,selected,showCities,showUnitMarkers,campaign?.wars?.map{it.target}?.toSet().orEmpty(),campaign?.units.orEmpty(),camera,::select,Modifier.fillMaxSize(),campaign,layer,showNames,movingUnit,focusBounds,if(nearby)focusCountry else "",focusRevision)
    Surface(Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(6.dp),color=Color(0xD921323B),shape=MaterialTheme.shapes.small){
     Text(when(layer){"外交"->"本国 青 · 敌对 红 · 友好 绿";"发展"->"颜色越亮 · 城市平均发展越高";"资源"->"架空资源：绿 农业 · 褐 矿业 · 蓝 商贸 · 越亮开发越高";else->"本国 青 · 选中 金 · 战区 红 · 驻地 圆点"},color=Color.White,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(6.dp))
    }
   }
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-   TextButton(onClick={camera.value=AtlasCamera(.0001)}){Text("全图")}
-   TextButton(onClick={camera.value=AtlasCamera()}){Text("复位")}
+   FilterChip(nearby,{nearby=true;focusRevision++},label={Text("周边")},enabled=focusCountry.isNotEmpty()&&focusBounds!=null||!nearby&&focusCountry.isNotEmpty())
+   FilterChip(!nearby,{nearby=false;camera.value=AtlasCamera(.0001)},label={Text("全球")})
+   TextButton(onClick={if(nearby&&focusBounds!=null)focusRevision++ else camera.value=AtlasCamera(.0001)}){Text("复位")}
    FilterChip(showCities,{showCities=!showCities},label={Text("城市")})
    FilterChip(showUnitMarkers,{showUnitMarkers=!showUnitMarkers},label={Text("驻地")})
    FilterChip(showNames,{showNames=!showNames},label={Text("国名")})
    TextButton(onClick={layer=when(layer){"疆域"->"外交";"外交"->"发展";"发展"->"资源";else->"疆域"}}){Text("图层：$layer")}
-   if(selected.isNotBlank())TextButton(onClick={selected=""}){Text("清除选中")}
+   if(selected.isNotBlank())TextButton(onClick={selected="";focusRevision++}){Text("回到本国")}
   }
   Text(if(saving)"正在保存地图进度…"else campaign?.notes?.lastOrNull()?.take(90)?:("双指缩放、拖动 · 点疆域或城市 · "+if(atlas.countryLevel)"国家级地图"else"独立区域地图"),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
  }
@@ -132,7 +138,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    if(tab=="国家")items(atlas.countries.filter{countryName(it.id).contains(query,true)||it.id.contains(query,true)}.sortedBy{countryName(it.id)},key={it.id}){c->
     OutlinedButton(onClick={showSearch=false;select(AtlasSelection("country",c.id))},modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text(countryName(c.id));Text("${regionCounts[c.id]?:0}区域 · ${cityCounts[c.id]?:0}城市",style=MaterialTheme.typography.labelSmall)}}
    }else items(atlas.cities.filter{(selected.isEmpty()||regionOwner[it.regionId]==selected)&&(it.name.contains(query,true)||it.id.contains(query,true))}.sortedBy{it.name},key={it.id}){c->
-    OutlinedButton(onClick={showSearch=false;camera.value=AtlasCamera(4.0,c.point.lon+180,90-c.point.lat);select(AtlasSelection("city",c.id))},modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text(c.name.ifBlank{c.id});Text(countryName(c.regionId?.let{regionOwner[it]}),style=MaterialTheme.typography.labelSmall)}}
+    OutlinedButton(onClick={showSearch=false;select(AtlasSelection("city",c.id));if(!nearby)camera.value=AtlasCamera(4.0,c.point.lon+180,90-c.point.lat)},modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text(c.name.ifBlank{c.id});Text(countryName(c.regionId?.let{regionOwner[it]}),style=MaterialTheme.typography.labelSmall)}}
    }
   }
  }},confirmButton={TextButton(onClick={showSearch=false}){Text("关闭")}})

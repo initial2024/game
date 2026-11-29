@@ -1,8 +1,9 @@
 package cn.chronicle.core
 
 import kotlinx.serialization.Serializable
+import kotlin.random.Random
 
-@Serializable data class GlobalStateRecord(val country:String,val year:Int,val month:Int,val restored:Boolean)
+@Serializable data class GlobalStateRecord(val country:String,val year:Int,val month:Int,val restored:Boolean,val sponsor:String?=null)
 object GlobalStateSuccession {
  const val restoreFee=50L
  private const val historyLimit=128
@@ -35,33 +36,60 @@ object GlobalStateSuccession {
    seaAccess=after.seaAccess?.takeUnless{it.defender in fallen},
    notes=(after.notes+lost.map{"【天下】${states.getValue(it).name}失去全部领地；国家身份留档，财政与研究暂停。"}).takeLast(32))
  }
- fun restoreProblem(atlas:GlobalAtlas,c:GlobalCampaign,region:String):String?{
-  if(!c.stateSuccession||!GlobalLifeEngine.canGovern(c))return "未启用兴衰或当前无统治权"
+ fun restoreProblem(atlas:GlobalAtlas,c:GlobalCampaign,region:String):String?=restoreProblemFor(atlas,c,region,c.home)
+ internal fun restoreProblemFor(atlas:GlobalAtlas,c:GlobalCampaign,region:String,sponsor:String):String?{
+  if(!c.stateSuccession||sponsor !in c.countries||sponsor in c.fallenStates)return "未启用兴衰或援助国不存在"
+  if(sponsor==c.home&&!GlobalLifeEngine.canGovern(c))return "当前无统治权"
   val original=atlas.regions.firstOrNull{it.id==region}?.sourceOwner?:return "区域不存在"
   val owners=GlobalCampaignEngine.owners(atlas,c)
-  if(original !in c.fallenStates||owners[region]!=c.home)return "仅可释放本国掌控的亡国原属领地"
-  if(owners.values.count{it==c.home}<=1)return "不能释放本国最后领地"
+  if(original !in c.fallenStates||owners[region]!=sponsor)return "仅可释放援助国掌控的亡国原属领地"
+  if(owners.values.count{it==sponsor}<=1)return "不能释放援助国最后领地"
   if(c.year>=9999)return "达到年份上限"
-  if(c.wars.any{it.attacker==c.home||it.defender==c.home}||c.seaConflict!=null)return "本国交战期间不可复国"
+  if(c.wars.any{it.attacker==sponsor||it.defender==sponsor}||c.seaConflict?.let{it.attacker==sponsor||it.defender==sponsor}==true)return "本国交战期间不可复国"
   if(c.units.any{it.region==region}||c.marches.any{region in it.remaining})return "须先撤出驻军或取消相关行军"
-  if(c.countries.getValue(c.home).treasury<restoreFee)return "国库不足"
+  if(c.countries.getValue(sponsor).treasury<restoreFee)return "国库不足"
+  if(c.countries.getValue(original).treasury>100000000000L-restoreFee)return "受援国资金达到上限"
   return null
  }
- fun restore(atlas:GlobalAtlas,c:GlobalCampaign,region:String):GlobalCampaign{
-  val reason=restoreProblem(atlas,c,region);require(reason==null){reason.orEmpty()}
+ fun restore(atlas:GlobalAtlas,c:GlobalCampaign,region:String):GlobalCampaign=restoreFor(atlas,c,region,c.home)
+ internal fun restoreFor(atlas:GlobalAtlas,c:GlobalCampaign,region:String,sponsor:String):GlobalCampaign{
+  val reason=restoreProblemFor(atlas,c,region,sponsor);require(reason==null){reason.orEmpty()}
   val original=atlas.regions.first{it.id==region}.sourceOwner
-  val home=c.countries.getValue(c.home);val other=c.countries.getValue(original)
-  val count=GlobalCampaignEngine.owners(atlas,c).values.count{it==c.home}
+  val home=c.countries.getValue(sponsor);val other=c.countries.getValue(original)
+  val count=GlobalCampaignEngine.owners(atlas,c).values.count{it==sponsor}
   val transfer=minOf(home.population/count,home.population-1,100000000000L-other.population)
-  val grant=minOf(restoreFee,100000000000L-other.treasury)
+  val grant=restoreFee
   val next=c.copy(fallenStates=c.fallenStates-original,
-   stateHistory=(c.stateHistory+GlobalStateRecord(original,c.year,c.month,true)).takeLast(historyLimit),
+   stateHistory=(c.stateHistory+GlobalStateRecord(original,c.year,c.month,true,sponsor)).takeLast(historyLimit),
    warOwners=c.warOwners-region,regionOwners=c.regionOwners-region,
-   countries=c.countries+(c.home to home.copy(treasury=home.treasury-grant,population=home.population-transfer))+
+   countries=c.countries+(sponsor to home.copy(treasury=home.treasury-grant,population=home.population-transfer))+
      (original to other.copy(treasury=other.treasury+grant,population=other.population+transfer,stability=maxOf(40,other.stability))),
-   diplomacy=c.diplomacy+(original to 60),
-   notes=(c.notes+"【天下】释放原属区域，${other.name}复国；转移人口$transfer、资金$grant，原历史身份延续。").takeLast(32))
-  return GlobalTerritoryHistory.record(c,next)
+   diplomacy=if(sponsor==c.home)c.diplomacy+(original to 60)else c.diplomacy,
+   notes=(c.notes+"【天下】${home.name}释放原属区域，支持${other.name}复国；转移人口$transfer、资金$grant，原历史身份延续。").takeLast(32))
+  return GlobalTerritoryHistory.record(c,GlobalNpcEngine.recordRestoration(next,sponsor,original))
+ }
+ internal fun advanceNpc(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
+  if(!c.stateSuccession||!c.autonomousWorld||c.fallenStates.isEmpty()||c.year>=9999)return c
+  var x=c;var restored=0;val used=mutableSetOf<String>()
+  val candidates=atlas.regions.filter{it.sourceOwner in c.fallenStates}.sortedBy{it.id}
+  val offset=if(candidates.isEmpty())0 else Math.floorMod(c.year,candidates.size)
+  for(region in candidates.drop(offset)+candidates.take(offset)){
+   if(restored>=2)break
+   val original=region.sourceOwner
+   if(original !in x.fallenStates)continue
+   val recent=x.stateHistory.lastOrNull{it.country==original}
+   if(recent!=null&&recent.year>=x.year)continue
+   val sponsor=GlobalCampaignEngine.owners(atlas,x)[region.id]?:continue
+   if(sponsor==x.home||sponsor in used)continue
+   val n=x.countries.getValue(sponsor)
+   if(n.stability<65||n.treasury<250L||restoreProblemFor(atlas,x,region.id,sponsor)!=null)continue
+   val affinity=GlobalNpcEngine.relation(x,sponsor,original)
+   val chance=when{affinity>=60->25;affinity>=40->15;else->8}
+   val rng=Random(x.seed xor (x.year.toLong()*6700417L) xor region.id.hashCode().toLong())
+   if(rng.nextInt(100)>=chance)continue
+   x=restoreFor(atlas,x,region.id,sponsor);used.add(sponsor);restored++
+  }
+  return x
  }
  fun verify(atlas:GlobalAtlas,c:GlobalCampaign){
   require(c.stateHistory.size<=historyLimit)
@@ -72,6 +100,6 @@ object GlobalStateSuccession {
   require(c.wars.none{it.attacker in c.fallenStates||it.defender in c.fallenStates})
   require(c.seaConflict?.let{it.attacker in c.fallenStates||it.defender in c.fallenStates}!=true)
   require(c.seaAccess?.let{it.defender in c.fallenStates}!=true)
-  require(c.stateHistory.all{it.country!=c.home&&it.country in c.countries&&it.year in -5000..c.year&&it.month in 0..11&&(it.year<c.year||it.month<=c.month)})
+  require(c.stateHistory.all{it.country!=c.home&&it.country in c.countries&&it.year in -5000..c.year&&it.month in 0..11&&(it.year<c.year||it.month<=c.month)&&(it.sponsor==null||it.restored&&it.sponsor in c.countries&&it.sponsor!=it.country)})
  }
 }

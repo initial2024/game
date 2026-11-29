@@ -21,6 +21,7 @@ object GlobalNpcEngine {
   if(kept.size==limit)return c
   return c.copy(foreignRelations=(kept+GlobalForeignRelation(key.first,key.second,affinity.coerceIn(0,100))).sortedWith(compareBy<GlobalForeignRelation>{it.first}.thenBy{it.second}))
  }
+ internal fun recordRestoration(c:GlobalCampaign,sponsor:String,original:String)=write(c,sponsor,original,60)
  fun recordConflict(c:GlobalCampaign,a:String,b:String)=if(c.autonomousWorld)write(c,a,b,0)else c
  private fun busy(c:GlobalCampaign,a:String,b:String)=c.wars.any{pair(it.attacker,it.defender)==pair(a,b)}||c.seaConflict?.let{pair(it.attacker,it.defender)==pair(a,b)}==true
  fun advance(atlas:GlobalAtlas,c:GlobalCampaign,blockedTradePairs:Set<Pair<String,String>> = emptySet()):GlobalCampaign{
