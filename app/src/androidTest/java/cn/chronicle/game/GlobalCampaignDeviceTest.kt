@@ -106,7 +106,7 @@ class GlobalCampaignDeviceTest {
    val committed=java.util.concurrent.atomic.AtomicReference<GlobalCampaign?>(null)
    val importRequested=java.util.concurrent.atomic.AtomicBoolean(false)
    compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){
-    GlobalAtlasPreview(built.atlas,built.hash,null,false,{next->withContext(Dispatchers.IO){store.save(built.atlas,built.hash,next)};committed.set(next)},{error("No model installed")},{_,_->error("No model installed")},onImportMap={_,_->importRequested.set(true)},onClose={})
+    GlobalAtlasPreview(built.atlas,built.hash,null,false,{next->withContext(Dispatchers.IO){store.save(built.atlas,built.hash,next)};committed.set(next)},{error("No model installed")},{_,_->error("No model installed")},onImportMap={_,_->importRequested.set(true)},preset=built.preset,onClose={})
    }}
    compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
    compose.onNodeWithTag("global-custom-import").performScrollTo().performClick()
@@ -122,16 +122,18 @@ class GlobalCampaignDeviceTest {
    compose.waitUntil(30000){committed.get()!=null&&compose.onAllNodesWithTag("global-atlas-status").fetchSemanticsNodes().isNotEmpty()}
    val created=requireNotNull(committed.get())
    assertEquals(id,created.home)
+   assertEquals(built.atlas.countries.first{it.id==id}.sourceName,created.countries.getValue(id).name)
+   assertNotNull(created.countries.getValue(id).identity)
    assertEquals(GlobalScenarioRules(),GlobalScenarioRules.from(created))
    assertEquals(created,store.open()!!.campaign)
    compose.onNodeWithTag("global-atlas-menu").performClick()
    compose.onNodeWithTag("global-world-settings").performScrollTo().performClick()
    compose.onNodeWithText("简易模拟").performScrollTo().performClick()
    compose.onNodeWithText("保存设置").performClick()
-   compose.waitUntil(30000){committed.get()?.let{!it.autonomousWorld&&!it.stateSuccession&&!it.continuousWars&&!it.livingEconomy&&!it.historicalEvents}==true}
+   compose.waitUntil(30000){committed.get()?.let{it.autonomousWorld&&!it.stateSuccession&&!it.continuousWars&&!it.livingEconomy&&!it.historicalEvents}==true}
    compose.waitForIdle()
    val changed=requireNotNull(store.open()!!.campaign)
-   assertEquals(GlobalScenarioRules(false,false,false,false,false),GlobalScenarioRules.from(changed))
+   assertEquals(GlobalScenarioRules(true,false,false,false,false),GlobalScenarioRules.from(changed))
    assertEquals(created.home,changed.home)
    assertEquals(created.year,changed.year)
    assertEquals(created.countries,changed.countries)
@@ -294,6 +296,31 @@ class GlobalCampaignDeviceTest {
    val c=GlobalCampaignEngine.create(saved.atlas,saved.hash,"A","古代",-200,42)
    store.save(saved.atlas,saved.hash,c)
    assertEquals(c,store.import(map().inputStream(),"同一地图",AtlasScenario("现代",2022)).campaign)
+  }finally{root.deleteRecursively()}
+ }
+
+ @Test fun customAncientSetupRenamesButKeepsAtlasIdentity(){
+  val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+  val slot=99102;val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
+  try{
+   val store=GlobalAtlasStore(ctx,slot);val saved=store.import(map().inputStream(),"测试.map",AtlasScenario("古代",-200))
+   val committed=java.util.concurrent.atomic.AtomicReference<GlobalCampaign?>(null)
+   compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){
+    GlobalAtlasPreview(saved.atlas,saved.hash,null,false,{next->withContext(Dispatchers.IO){store.save(saved.atlas,saved.hash,next)};committed.set(next)},{error("No model")},{_,_->error("No model")},importScenario=saved.scenario,onClose={})
+   }}
+   compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
+   compose.onNodeWithTag("global-atlas-search").performClick()
+   compose.onNodeWithTag("global-atlas-query").performTextInput("测试国")
+   compose.onNodeWithTag("global-atlas-country-A").performClick()
+   compose.onNodeWithText("选择本国并设置开局").performScrollTo().performClick()
+   compose.onNodeWithTag("global-setup-preset").assertTextContains("古代",substring=true)
+   compose.onNodeWithText("开启全球纪年").assertIsEnabled().performClick()
+   compose.waitUntil(30000){committed.get()!=null&&compose.onAllNodesWithTag("global-atlas-status").fetchSemanticsNodes().isNotEmpty()}
+   val c=requireNotNull(committed.get())
+   assertEquals("古代",c.era);assertEquals(-200,c.year);assertEquals(saved.hash,c.mapHash)
+   assertEquals("A",c.home);assertNotEquals("测试国",c.countries.getValue("A").name);assertNotNull(c.countries.getValue("A").identity)
+   assertEquals(GlobalCampaignEngine.owners(saved.atlas,null),GlobalCampaignEngine.owners(saved.atlas,c))
+   assertEquals(c,store.open()!!.campaign)
   }finally{root.deleteRecursively()}
  }
 

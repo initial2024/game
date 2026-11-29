@@ -5,7 +5,7 @@ import kotlin.random.Random
 
 @Serializable data class GlobalContact(val id:Int,val person:Int,val name:String,val profession:String,val affinity:Int=20,val lastYear:Int)
 @Serializable data class GlobalEncounter(val person:Int,val city:String,val kind:String,val year:Int)
-@Serializable data class GlobalSocialState(val contacts:List<GlobalContact> = emptyList(),val nextId:Int=1,val encounter:GlobalEncounter?=null,val visitedYear:Int?=null,val visitedPerson:Int?=null)
+@Serializable data class GlobalSocialState(val contacts:List<GlobalContact> = emptyList(),val nextId:Int=1,val encounter:GlobalEncounter?=null,val visitedYear:Int?=null,val visitedPerson:Int?=null,val autoIntroducedYear:Int?=null)
 object GlobalSocialEngine {
  val professions=listOf("学者","商旅","乡民","工匠")
  val encounters=listOf("学者论道","商旅求助","乡民诉苦","工匠献艺")
@@ -23,6 +23,19 @@ object GlobalSocialEngine {
   require(s.contacts.size<512&&s.contacts.count{it.person==p.id}<20&&s.contacts.none{it.person==p.id&&it.name==name}&&s.nextId<Int.MAX_VALUE){"关系人数已满或姓名重复"}
   val contact=GlobalContact(s.nextId,p.id,name,profession,lastYear=c.year)
   return note(c.copy(actor=p.copy(wealth=p.wealth-2,yearlyActions=p.yearlyActions+1),social=s.copy(contacts=s.contacts+contact,nextId=s.nextId+1)),"【交游】${p.name}结识$name。")
+ }
+ /** A bounded, deterministic NPC encounter. No player funds or actions are consumed. */
+ fun advanceEncounters(c:GlobalCampaign):GlobalCampaign{
+  if(!c.autonomousWorld||c.month !in listOf(1,6))return c
+  val p=c.actor?.takeIf{it.alive&&!it.retired}?:return c
+  val s=c.social
+  if(s.autoIntroducedYear==c.year||s.contacts.size>=512||s.contacts.count{it.person==p.id}>=20||s.nextId==Int.MAX_VALUE)return c
+  val seed=c.seed xor c.year.toLong()*104729L xor p.id.toLong()*7919L xor s.nextId.toLong()*8191L
+  val used=s.contacts.filter{it.person==p.id}.map{it.name}.toSet()+p.name
+  val name=(0..31).asSequence().map{GlobalAppointments.name(seed+it*65537L)}.firstOrNull{it !in used}?:return c
+  val profession=professions[Random(seed).nextInt(professions.size)]
+  val contact=GlobalContact(s.nextId,p.id,name,profession,affinity=10,lastYear=c.year)
+  return note(c.copy(social=s.copy(contacts=s.contacts+contact,nextId=s.nextId+1,autoIntroducedYear=c.year)),"【交游】${p.name}偶遇${profession}${name}，已加入人物关系。")
  }
  fun converse(c:GlobalCampaign,id:Int):GlobalCampaign{
   val p=action(c);val s=c.social
@@ -64,6 +77,7 @@ object GlobalSocialEngine {
  fun clearEncounter(c:GlobalCampaign)=c.copy(social=c.social.copy(encounter=null))
  fun verify(atlas:GlobalAtlas,c:GlobalCampaign){
   val s=c.social;val persons=(c.lifeRecords.map{it.id}+listOfNotNull(c.actor?.id)).toSet()
+  require(s.autoIntroducedYear==null||s.autoIntroducedYear in -5000..c.year)
   require(s.nextId>0&&s.contacts.size<=512&&s.contacts.map{it.id}.distinct().size==s.contacts.size)
   require(s.contacts.all{it.id in 1 until s.nextId&&it.person in persons&&GlobalLifeEngine.nameValid(it.name)&&it.profession in professions&&it.affinity in 0..100&&it.lastYear<=c.year})
   require(s.contacts.groupingBy{it.person}.eachCount().values.all{it<=20})

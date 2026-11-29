@@ -660,7 +660,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable private fun GlobalFamilyFields(c:GlobalCampaign,saving:Boolean,marry:(String)->Unit,child:(String)->Unit,educate:(Int)->Unit,autonomy:(Boolean)->Unit,nominate:(Int?)->Unit){
  val p=c.actor?:return
- var name by remember(p.id){mutableStateOf("")}
+ var name by remember(p.id){mutableStateOf(GlobalAppointments.name(kotlin.random.Random.nextLong()))}
  val spouse=c.marriages.firstOrNull{it.person==p.id}
  HorizontalDivider()
  Text("家族 · 世代传承",style=MaterialTheme.typography.titleSmall)
@@ -681,11 +681,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable private fun GlobalSocialFields(c:GlobalCampaign,saving:Boolean,meet:(String,String)->Unit,converse:(Int)->Unit){
  val p=c.actor?:return
- var name by remember(p.id){mutableStateOf("")}
- var profession by remember(p.id){mutableStateOf("学者")}
+ var name by remember(p.id){mutableStateOf(GlobalAppointments.name(kotlin.random.Random.nextLong()))}
+ var profession by remember(p.id){mutableStateOf(GlobalSocialEngine.professions.random())}
  val contacts=c.social.contacts.filter{it.person==p.id}
  HorizontalDivider();Text("人物交游",style=MaterialTheme.typography.titleSmall)
  Text("关系属于当前人物；不会自动转交后代。三年未交流后逐年减弱。")
+ Text(if(c.autonomousWorld)"NPC自主发展开启：推进时间时，每年最多自动结识一位新人物，不扣私产。"else"开启NPC自主发展后，推进时间可自动结识人物。",style=MaterialTheme.typography.bodySmall)
  OutlinedTextField(name,{name=it.take(32)},label={Text("新友姓名")},singleLine=true,modifier=Modifier.fillMaxWidth())
  TextButton(onClick={name=GlobalAppointments.name(kotlin.random.Random.nextLong());profession=GlobalSocialEngine.professions.random()},enabled=!saving){Text("随机生成交游人物")}
  Row(Modifier.horizontalScroll(rememberScrollState())){GlobalSocialEngine.professions.forEach{k->FilterChip(profession==k,{profession=k},label={Text(k)})}}

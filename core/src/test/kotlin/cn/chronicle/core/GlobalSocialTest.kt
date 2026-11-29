@@ -39,4 +39,19 @@ class GlobalSocialTest{
   assertFails{GlobalLifeEngine.power(GlobalCampaignEngine.setPerk(rich,"PERSON_WEALTH",false),"PERSON_WEALTH")}
   GlobalCampaignEngine.verify(atlas,rich,hash)
  }
+ @Test fun autonomousEncountersAreDeterministicFreeAndPersisted(){
+  val c=base().copy(autonomousWorld=true)
+  val next=GlobalCampaignEngine.advanceMonth(atlas,c)
+  assertEquals(1,next.social.contacts.size);assertEquals(c.actor,next.actor)
+  assertEquals(c.countries.getValue(c.home),next.countries.getValue(c.home))
+  assertEquals(next,GlobalCampaignEngine.advanceMonth(atlas,c))
+  assertEquals(next,GlobalSocialEngine.advanceEncounters(next))
+  assertEquals(next.social,GlobalSocialEngine.advanceEncounters(next.copy(month=6)).social)
+  assertTrue(GlobalCampaignEngine.advanceMonth(atlas,c.copy(autonomousWorld=false)).social.contacts.isEmpty())
+  val contact=next.social.contacts.single();assertEquals(c.actor!!.id,contact.person);assertTrue(contact.profession in GlobalSocialEngine.professions)
+  assertNotEquals(c.actor!!.name,contact.name)
+  GlobalCampaignEngine.verify(atlas,next,hash)
+  assertEquals(next,SaveJson.decodeFromString(GlobalCampaign.serializer(),SaveJson.encodeToString(GlobalCampaign.serializer(),next)))
+ }
+
 }
