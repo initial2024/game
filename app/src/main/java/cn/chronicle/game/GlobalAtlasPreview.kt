@@ -115,6 +115,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  LaunchedEffect(hash,playing,speed,dialogOpen){if(playing)while(isActive){delay(1800L/speed);val current=campaign;if(current==null||current.year>=9999){playing=false;break};if(!saving&&!dialogOpen&&playing)change(auto=true){GlobalCampaignEngine.advanceMonth(atlas,current)}}}
  val regionCounts=remember(regionOwner){regionOwner.values.groupingBy{it}.eachCount()}
  val cityCounts=remember(atlas,regionOwner){atlas.cities.mapNotNull{regionOwner[it.regionId]}.groupingBy{it}.eachCount()}
+ GlobalPreviewSection {
  Column(Modifier.fillMaxSize().padding(horizontal=8.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
    Column(Modifier.weight(1f)){Text(campaign?.let{countryName(it.home)}?:if(powerFantasy)"全球纪年 · 爽文"else"全球纪年",style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis);Text("全球纪年 · "+if(nearby)"周边"else"全球",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary)}
@@ -168,6 +169,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   }
   Text(if(saving)"正在保存地图进度…"else campaign?.notes?.lastOrNull()?.take(90)?:("双指缩放、拖动 · 点疆域或城市 · "+if(atlas.countryLevel)"国家级地图"else"独立区域地图"),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
  }
+ }
+ GlobalPreviewSection {
  if(showControls)campaign?.let{c->AlertDialog(onDismissRequest={showControls=false},title={Text("纪年菜单")},text={Column(Modifier.fillMaxWidth().heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
   ChronicleMenuGroup("治国与人物",listOf("中央建设与任官" to {manageTarget=null;appointFirst=false;showConstruction=true},"军政" to {showUnits=true},"朝堂" to {showCivic=true},"人物" to {showLife=true},"科技" to {showDevelopment=true},"海贸与舰队" to {showSea=true},"资源市场" to {showMarket=true})){showControls=false}
   HorizontalDivider()
@@ -220,6 +223,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
   if(c.fallenStates.isNotEmpty())Text("存在亡国国家，复国后才能关闭国家兴衰。",style=MaterialTheme.typography.bodySmall)
   Text("应用后保存到当前纪年；不回溯修改已经发生的历史。",style=MaterialTheme.typography.bodySmall)
  }},confirmButton={TextButton(onClick={val chosen=rules;change{chosen.apply(atlas,c)};showSettings=false},enabled=!saving){Text("保存设置")}},dismissButton={TextButton(onClick={showSettings=false},enabled=!saving){Text("取消")}})}
+ }
+ GlobalPreviewSection {
  if(showMapOptions)AlertDialog(onDismissRequest={showMapOptions=false},title={Text("地图显示")},text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
   Text("地图图层",style=MaterialTheme.typography.titleSmall)
   Choices(listOf("疆域","外交","发展","资源","建设"),layer,{layer=it})
@@ -257,6 +262,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    }
   }
  }},confirmButton={TextButton(onClick={showSearch=false}){Text("关闭")}})
+ }
+ GlobalPreviewSection {
  if(moveRegion!=null&&movingUnit!=null)campaign?.let{game->val dest=moveRegion!!;val unit=movingUnit!!
   AlertDialog(onDismissRequest={moveRegion=null},title={Text("确认地图调防")},text={Text("${game.units.firstOrNull{it.id==unit}?.name?:"部队"} → ${regions[dest]?.sourceName?.ifBlank{dest}?:dest}。预计${GlobalMarchEngine.route(atlas,game,unit,dest,borders).size}个月，每月通过一个相邻本国区域。")},confirmButton={TextButton(onClick={change{GlobalMarchEngine.order(atlas,game,unit,dest)};moveRegion=null;movingUnit=null},enabled=!saving){Text("确认调防")}},dismissButton={TextButton(onClick={moveRegion=null}){Text("取消")}})
  }
@@ -342,6 +349,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
   }},confirmButton={TextButton(onClick={showUnits=false},enabled=!saving){Text("关闭")}})
  }
+ }
+ GlobalPreviewSection {
  if(showChronicle)campaign?.let{game->
   AlertDialog(onDismissRequest={showChronicle=false},title={Text("纪年史册与本地 AI")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text("规则史册是事实记录，AI 演绎仅供阅读。",style=MaterialTheme.typography.bodySmall)
@@ -394,6 +403,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    GlobalCampaignEngine.perks.forEach{(id,label)->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(label,Modifier.weight(1f).padding(top=12.dp));Switch(checked=GlobalCampaignEngine.perk(game,id),onCheckedChange={enabled->change{GlobalCampaignEngine.setPerk(game,id,enabled)}},enabled=!saving)}}
   }},confirmButton={TextButton(onClick={showPerks=false},enabled=!saving){Text("完成")}})
  }
+ }
+ GlobalPreviewSection {
  if(showWar)campaign?.let{game->
   AlertDialog(onDismissRequest={if(!saving)showWar=false},title={Text("全球战事")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text("同一交战双方最多三条独立战线，额外战线须有独立编制；旧战事年末结算，新开跨月陆战在3个月后结算。未开启国家兴衰时保护最后领地；开启后可兼并外国最后领地，玩家最后领地仍受保护。",style=MaterialTheme.typography.bodySmall)
@@ -451,11 +462,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
   }},confirmButton={TextButton(onClick={showSea=false},enabled=!saving){Text("关闭")}})
  }
+ }
+ GlobalPreviewSection {
  chatCountry?.let{id->campaign?.let{c->GlobalRoleChatDialog(c,id,localChat,chatSite,{card,q,a,source->
   check(!saving&&!mapLoading){"存档正在保存"}
   saving=true
   try{val current=requireNotNull(campaign);val next=GlobalDialogue.append(current,card,q,a,source);persist(next);campaign=next;failure=""}finally{saving=false}
  }){chatCountry=null;chatSite=null}}}
+ }
+ GlobalPreviewSection {
  picked?.let{s->
   val id=owner(s);val c=cities[s.id];val r=regions[s.id]
   AlertDialog(onDismissRequest={picked=null},title={Column{Text((c?.name?:r?.sourceName?:countryName(id)).ifBlank{s.id},maxLines=2,overflow=TextOverflow.Ellipsis);Text(if(id==home)"本国政务"else"地方与外交",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.secondary)}},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -628,7 +643,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    if(failure.isNotBlank())Text(failure,color=MaterialTheme.colorScheme.error)
   }},confirmButton={TextButton(onClick={picked=null}){Text("关闭")}})
  }
+ }
 }
+
+// Non-inline composition boundary: keep generated DEX register pressure out of the main page.
+@Composable private fun GlobalPreviewSection(content:@Composable ()->Unit){content()}
 
 @Composable private fun GlobalPersonFields(name:String,onName:(String)->Unit,role:String,onRole:(String)->Unit,age:String,onAge:(String)->Unit){
  OutlinedTextField(name,{onName(it.take(32))},label={Text("人物姓名（架空）")},singleLine=true,modifier=Modifier.fillMaxWidth())
