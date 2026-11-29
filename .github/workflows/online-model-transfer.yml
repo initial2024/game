@@ -12,6 +12,11 @@ on:
       - 'scripts/run-online-model-transfer.sh'
       - 'scripts/run-device-tests.sh'
       - 'scripts/gradle-network-retry.sh'
+      - 'scripts/patch_qwen3moe_tied_output.py'
+      - 'scripts/test_patch_qwen3moe_tied_output.py'
+      - 'app/build.gradle.kts'
+      - 'app/src/main/cpp/**'
+      - 'core/src/main/kotlin/cn/chronicle/core/GgufPreflight.kt'
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,9 +24,9 @@ concurrency:
   group: chronicle-online-model-transfer
   cancel-in-progress: false
 jobs:
-  online-transfer:
+  build-transfer-apks:
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -45,12 +50,40 @@ jobs:
           git -C "$RUNNER_TEMP/chronicle-llama" diff -- src/llama-model.cpp
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
       - run: bash scripts/gradle-network-retry.sh "-Pchronicle.experimentalEngineDir=$RUNNER_TEMP/chronicle-llama" :core:test :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: online-transfer-apks
+          if-no-files-found: error
+          path: |
+            app/build/outputs/apk/debug/app-x86_64-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: online-transfer-core-tests
+          path: core/build/test-results
+  online-transfer:
+    needs: build-transfer-apks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [baseline, dense, moe]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: online-transfer-apks
+          path: transfer-apks
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          CHRONICLE_RELEASE_MODEL: ${{ matrix.model }}
         with:
           api-level: 35
           arch: x86_64
@@ -60,13 +93,11 @@ jobs:
           script: |
             adb shell wm size 390x844
             adb shell wm density 160
-            adb install app/build/outputs/apk/debug/app-x86_64-debug.apk
-            adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            bash scripts/run-online-model-transfer.sh
+            adb install transfer-apks/debug/app-x86_64-debug.apk
+            adb install transfer-apks/androidTest/debug/app-debug-androidTest.apk
+            bash scripts/run-online-model-transfer.sh "$CHRONICLE_RELEASE_MODEL"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: online-model-transfer-report
-          path: |
-            ${{ runner.temp }}/online-transfer-*
-            core/build/test-results
+          name: online-model-transfer-report-${{ matrix.model }}
+          path: ${{ runner.temp }}/online-transfer-${{ matrix.model }}

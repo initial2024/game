@@ -21,7 +21,7 @@ class OnlineModelTransferTest {
   val args=InstrumentationRegistry.getArguments()
   assumeTrue(args.getString("ci_emulator")=="true"&&android.os.Build.SUPPORTED_ABIS.contains("x86_64"))
   val variant=args.getString("chronicle_release_model")?:"baseline"
-  val spec=when(variant){"baseline"->ModelCatalog.builtIn.first();"moe"->ModelCatalog.moeCandidate;else->error("Unsupported transfer test model")}
+  val spec=when(variant){"baseline"->ModelCatalog.builtIn.first();"dense"->ModelCatalog.qwen3Candidate;"moe"->ModelCatalog.moeCandidate;else->error("Unsupported transfer test model")}
   assertNull(ModelCatalog.compatibilityProblem(spec,BuildConfig.EXPERIMENTAL_ENGINE))
   val vm=ViewModelProvider(compose.activity)[GameViewModel::class.java]
   val manager=vm.models
