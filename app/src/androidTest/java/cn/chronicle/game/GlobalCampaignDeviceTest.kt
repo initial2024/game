@@ -76,9 +76,10 @@ class GlobalCampaignDeviceTest {
   try{
    val store=GlobalAtlasStore(ctx,slot)
    val built=requireNotNull(store.open())
-   assertTrue(built.atlas.countries.size>=176)
-   assertTrue(built.atlas.regions.size>=176)
-   assertTrue(built.atlas.cities.size>=243)
+   assertEquals(176,built.atlas.countries.size)
+   assertEquals(176,built.atlas.regions.size)
+   assertEquals(243,built.atlas.cities.size)
+   assertTrue(built.atlas.countryLevel)
    assertEquals(built.hash,store.openBuiltin().hash)
    assertNull(built.campaign)
    val id=built.atlas.regions.first().sourceOwner
@@ -89,6 +90,49 @@ class GlobalCampaignDeviceTest {
    assertNotEquals(built.hash,custom.hash)
    assertEquals(c,store.openBuiltin().campaign)
    assertEquals(custom.hash,store.import(map().inputStream()).hash)
+  }finally{root.deleteRecursively()}
+ }
+
+ @Test fun builtinAtlasUnifiedSetupAndRuleChangesPersist(){
+  val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+  val slot=99093
+  val root=File(ctx.filesDir,"global-atlas-$slot");root.deleteRecursively()
+  try{
+   val store=GlobalAtlasStore(ctx,slot)
+   val built=requireNotNull(store.open())
+   val id=built.atlas.regions.first().sourceOwner
+   val committed=java.util.concurrent.atomic.AtomicReference<GlobalCampaign?>(null)
+   compose.setContent {MaterialTheme(colorScheme=ChronicleAppearance.scheme(0),shapes=ChronicleAppearance.shapes){
+    GlobalAtlasPreview(built.atlas,built.hash,null,false,{next->withContext(Dispatchers.IO){store.save(built.atlas,built.hash,next)};committed.set(next)},{error("No model installed")},{_,_->error("No model installed")},{})
+   }}
+   compose.onNodeWithTag("global-atlas-map").assertIsDisplayed()
+   compose.onNodeWithTag("global-atlas-search").performClick()
+   compose.onNodeWithTag("global-atlas-query").performTextInput(id)
+   compose.onNodeWithTag("global-atlas-country-$id").assertIsDisplayed().performClick()
+   compose.onNodeWithText("选择本国并设置开局").performScrollTo().performClick()
+   compose.onNodeWithText("统一开局设置").assertIsDisplayed()
+   compose.onNodeWithText("完整模拟").performScrollTo().performClick()
+   compose.onNodeWithText("开启全球纪年").assertIsEnabled().performClick()
+   compose.waitUntil(30000){committed.get()!=null&&compose.onAllNodesWithTag("global-atlas-status").fetchSemanticsNodes().isNotEmpty()}
+   val created=requireNotNull(committed.get())
+   assertEquals(id,created.home)
+   assertEquals(GlobalScenarioRules(),GlobalScenarioRules.from(created))
+   assertEquals(created,store.open()!!.campaign)
+   compose.onNodeWithTag("global-atlas-menu").performClick()
+   compose.onNodeWithTag("global-world-settings").performScrollTo().performClick()
+   compose.onNodeWithText("简易模拟").performScrollTo().performClick()
+   compose.onNodeWithText("保存设置").performClick()
+   compose.waitUntil(30000){committed.get()?.let{!it.autonomousWorld&&!it.stateSuccession&&!it.continuousWars&&!it.livingEconomy&&!it.historicalEvents}==true}
+   compose.waitForIdle()
+   val changed=requireNotNull(store.open()!!.campaign)
+   assertEquals(GlobalScenarioRules(false,false,false,false,false),GlobalScenarioRules.from(changed))
+   assertEquals(created.home,changed.home)
+   assertEquals(created.year,changed.year)
+   assertEquals(created.countries,changed.countries)
+   compose.onNodeWithText("全球",useUnmergedTree=true).performScrollTo().performClick()
+   compose.waitForIdle()
+   val pictures=File(ctx.getExternalFilesDir(null)?:error("Screenshot directory unavailable"),"ui-verification").apply{mkdirs()}
+   File(pictures,"global-atlas-builtin.png").outputStream().use{check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it))}
   }finally{root.deleteRecursively()}
  }
 

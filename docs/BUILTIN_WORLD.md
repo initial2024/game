@@ -7,4 +7,4 @@
 
 176 map units (Antarctica excluded), 243 source city points, 9,993 country ring vertices. Country-level coverage, not province-level. Boundaries reflect the source data, not historical borders, legal recognition or endorsement of disputed claims. Names and control in the game are fictional scenario state. Small islands/microstates may be omitted; coastal points may be unassigned.
 
-个人构建优先读取 app/src/main/assets/personal_world.map，原字节及 SHA-256 保持不变；此路径继续被 .gitignore 排除，不自动公开私人原图。没有个人资源时使用公开底图。已导入地图的内容寻址存档不自动替换；地图入口可显式切换内置地图，原自定义存档保留。Versioned public assets must stay immutable for save identity.
+0.8.1 起 Natural Earth 始终是默认内置地图。A+ 或个人地图仅通过“自定义地图”显式导入，不参与正式构建。旧个人资源路径仍被 .gitignore 排除；无需上传私人地图。已导入地图的内容寻址存档不自动替换；地图入口可显式切换内置地图，原自定义存档保留。Versioned public assets must stay immutable for save identity.

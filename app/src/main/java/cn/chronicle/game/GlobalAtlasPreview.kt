@@ -192,11 +192,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  if(showHistory)campaign?.let{game->GlobalTerritoryReplay(atlas,game){showHistory=false}}
  if(showSearch)AlertDialog(onDismissRequest={showSearch=false},title={Text("地图检索")},text={Column(Modifier.fillMaxWidth().heightIn(max=420.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(tab=="国家",{tab="国家";query=""},label={Text("国家")});FilterChip(tab=="城市",{tab="城市";query=""},label={Text("城市")})}
-  OutlinedTextField(query,{query=it.take(80)},label={Text("查找"+tab)},singleLine=true,modifier=Modifier.fillMaxWidth())
+  OutlinedTextField(query,{query=it.take(80)},label={Text("查找"+tab)},singleLine=true,modifier=Modifier.fillMaxWidth().testTag("global-atlas-query"))
   if(tab=="城市"&&selected.isNotBlank())TextButton(onClick={selected=""}){Text("搜索全部城市")}
   LazyColumn(Modifier.heightIn(max=300.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
    if(tab=="国家")items((campaign?.countries?.keys?:countries.keys).filter{countryName(it).contains(query,true)||it.contains(query,true)}.sortedBy{countryName(it)},key={it}){id->
-    OutlinedButton(onClick={showSearch=false;select(AtlasSelection("country",id))},modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text(countryName(id));Text("${regionCounts[id]?:0}区域 · ${cityCounts[id]?:0}城市",style=MaterialTheme.typography.labelSmall)}}
+    OutlinedButton(onClick={showSearch=false;select(AtlasSelection("country",id))},modifier=Modifier.fillMaxWidth().testTag("global-atlas-country-$id")){Column(Modifier.weight(1f)){Text(countryName(id));Text("${regionCounts[id]?:0}区域 · ${cityCounts[id]?:0}城市",style=MaterialTheme.typography.labelSmall)}}
    }else items(atlas.cities.filter{(selected.isEmpty()||regionOwner[it.regionId]==selected)&&(it.name.contains(query,true)||it.id.contains(query,true))}.sortedBy{it.name},key={it.id}){c->
     OutlinedButton(onClick={showSearch=false;select(AtlasSelection("city",c.id));if(!nearby)camera.value=AtlasCamera(4.0,c.point.lon+180,90-c.point.lat)},modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text(c.name.ifBlank{c.id});Text(countryName(c.regionId?.let{regionOwner[it]}),style=MaterialTheme.typography.labelSmall)}}
    }
