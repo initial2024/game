@@ -97,6 +97,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
     TextButton(onClick={showChronicle=true},enabled=!saving){Text("史册与AI")}
     TextButton(onClick={playing=false;showHistory=true},enabled=!saving){Text("疆域回放")}
     TextButton(onClick={playing=false;showOverview=true},enabled=!saving){Text("天下形势")}
+    TextButton(onClick={change{GlobalStateSuccession.setEnabled(atlas,c,!c.stateSuccession)}},enabled=!saving&&(c.fallenStates.isEmpty()||!c.stateSuccession)){Text(if(c.stateSuccession)"国家兴衰：开" else "国家兴衰：关")}
     TextButton(onClick={change{c.copy(continuousWars=!c.continuousWars)}},enabled=!saving){Text(if(c.continuousWars)"跨月战争：开" else "跨月战争：关")}
     TextButton(onClick={change{GlobalNpcEngine.setAutonomy(c,!c.autonomousWorld)}},enabled=!saving){Text(if(c.autonomousWorld)"自主世界：开" else "自主世界：关")}
     if(c.powerFantasy)TextButton(onClick={showPerks=true},enabled=!saving){Text("爽文特权设置")}
@@ -256,7 +257,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  }
  if(showWar)campaign?.let{game->
   AlertDialog(onDismissRequest={if(!saving)showWar=false},title={Text("全球战事")},text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-   Text("同一交战双方最多三条独立战线，额外战线须有独立编制；旧战事年末结算，新开跨月陆战在3个月后结算。尚无最后领地吞并。",style=MaterialTheme.typography.bodySmall)
+   Text("同一交战双方最多三条独立战线，额外战线须有独立编制；旧战事年末结算，新开跨月陆战在3个月后结算。未开启国家兴衰时保护最后领地；开启后可兼并外国最后领地，玩家最后领地仍受保护。",style=MaterialTheme.typography.bodySmall)
    if(game.wars.isEmpty())Text("暂无进行中战事")
    game.wars.forEach{w->Text("${countryName(w.attacker)} / ${countryName(w.defender)} · ${regions[w.target]?.sourceName?:w.target} · ${w.participantIds.size}支编制 · ${w.monthsRemaining?.let{"剩余${it}月 · "+when(it){3->"动员";2->"进行";else->"待结算"}}?:"距年末${12-game.month}月"}")}
    val opponents=(game.wars.flatMap{listOf(it.attacker to it.defender,it.defender to it.attacker)}+game.seaConflict?.let{listOf(it.attacker to it.defender,it.defender to it.attacker)}.orEmpty()).filter{it.first==game.home}.map{it.second}.distinct()
@@ -323,8 +324,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
      }
     }else{
      val n=game.countries.getValue(id)
-     if((regionCounts[id]?:0)==0)Text("当前无归属领地；国家身份及既有记录保留。",style=MaterialTheme.typography.bodySmall)
-     TextButton(onClick={picked=null;chatCountry=id},enabled=!saving){Text("与该国虚构角色交谈")}
+     if(id in game.fallenStates)Text("亡国状态 · 财政与研究暂停，历史身份保留。",style=MaterialTheme.typography.bodySmall) else if((regionCounts[id]?:0)==0)Text("当前无归属领地；国家身份及既有记录保留。",style=MaterialTheme.typography.bodySmall)
+     TextButton(onClick={picked=null;chatCountry=id},enabled=!saving&&id !in game.fallenStates){Text("与该国虚构角色交谈")}
      if(c!=null&&GlobalLifeEngine.canGovern(game))TextButton(onClick={if(id==game.home)portA=c.id else portB=c.id;picked=null;showSea=true},enabled=!saving){Text(if(id==game.home)"设为架空本国港口"else"设为架空外国港口")}
      Text("模拟人口${n.population} · 国库${n.treasury} · 税率${n.tax}% · 稳定${n.stability} · 繁荣${n.prosperity}")
      val economyRegion=r?.id?:c?.regionId
@@ -333,6 +334,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
       val contested=game.wars.any{it.target==economyRegion}
       Text("架空资源：${resource.kind} · 潜力${resource.potential}/5 · 开发$level/5")
       Text("预计年度净收益：${GlobalRegionalEconomy.net(resource,level,contested)}"+if(contested)"（战区减产）"else"",style=MaterialTheme.typography.bodySmall)
+      val original=regions[economyRegion]?.sourceOwner
+      if(original!=null&&original in game.fallenStates&&id==game.home){
+       var confirmRestore by remember(economyRegion){mutableStateOf(false)};val reason=GlobalStateSuccession.restoreProblem(atlas,game,economyRegion)
+       if(!confirmRestore)OutlinedButton(onClick={confirmRestore=true},enabled=!saving&&reason==null){Text("释放领地并复国 · 50")}else{Text("将该区域与所属城市交还原国家，转移部分人口并支付50资金。");TextButton(onClick={change{GlobalStateSuccession.restore(atlas,game,economyRegion)};confirmRestore=false;picked=null},enabled=!saving&&reason==null){Text("确认复国")};TextButton(onClick={confirmRestore=false}){Text("取消")}}
+       if(reason!=null)Text(reason,style=MaterialTheme.typography.bodySmall)
+      }
       if(id==game.home&&GlobalLifeEngine.canGovern(game)&&level<5){
        val price=GlobalRegionalEconomy.cost(game,economyRegion)
        val reason=GlobalRegionalEconomy.problem(atlas,game,economyRegion)
@@ -370,9 +377,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
       Text("与本国关系：${game.diplomacy[id]?:50}")
       val battleRegion=r?.id?:c?.regionId
       if(battleRegion!=null){val reason=GlobalWarEngine.problem(atlas,game,battleRegion,borders);OutlinedButton(onClick={attackUnits=emptySet();confirmWar=battleRegion;picked=null},enabled=!saving&&reason==null){Text("预览领地争夺")};if(reason!=null)Text(reason,style=MaterialTheme.typography.bodySmall)}
-      OutlinedButton(onClick={change{GlobalCampaignEngine.envoy(game,id)}},enabled=!saving&&(GlobalCampaignEngine.perk(game,"FREE_ENVOY")||game.countries.getValue(game.home).treasury>=15)&&(game.diplomacy[id]?:50)<100){Text(if(GlobalCampaignEngine.perk(game,"FREE_ENVOY"))"免费派遣使臣"else"派遣使臣 · 15")}
+      OutlinedButton(onClick={change{GlobalCampaignEngine.envoy(game,id)}},enabled=!saving&&id !in game.fallenStates&&(GlobalCampaignEngine.perk(game,"FREE_ENVOY")||game.countries.getValue(game.home).treasury>=15)&&(game.diplomacy[id]?:50)<100){Text(if(GlobalCampaignEngine.perk(game,"FREE_ENVOY"))"免费派遣使臣"else"派遣使臣 · 15")}
       if(id in game.tradePartners){Text(if(GlobalTradeEngine.active(game,id))"贸易协议生效" else "贸易暂停");TextButton(onClick={change{GlobalTradeEngine.close(game,id)}},enabled=!saving){Text("终止贸易")}}else{val tradeReason=GlobalTradeEngine.problem(game,id);OutlinedButton(onClick={change{GlobalTradeEngine.open(game,id)}},enabled=!saving&&tradeReason==null){Text("签订贸易协议 · 20")};if(tradeReason!=null)Text(tradeReason,style=MaterialTheme.typography.bodySmall)}
-      if(game.powerFantasy){OutlinedButton(onClick={change{GlobalCampaignEngine.maxRelation(game,id)}},enabled=!saving&&GlobalCampaignEngine.perk(game,"MAX_RELATION")&&(game.diplomacy[id]?:50)<100){Text("外交关系满值")};val regionId=r?.id?:c?.regionId;if(regionId!=null)OutlinedButton(onClick={change{GlobalCampaignEngine.annexRegion(atlas,game,regionId)};selected=game.home},enabled=!saving&&GlobalCampaignEngine.perk(game,"ANNEX")){Text("接管所选领地（爽文）")}}
+      if(game.powerFantasy){OutlinedButton(onClick={change{GlobalCampaignEngine.maxRelation(game,id)}},enabled=!saving&&id !in game.fallenStates&&GlobalCampaignEngine.perk(game,"MAX_RELATION")&&(game.diplomacy[id]?:50)<100){Text("外交关系满值")};val regionId=r?.id?:c?.regionId;if(regionId!=null)OutlinedButton(onClick={change{GlobalCampaignEngine.annexRegion(atlas,game,regionId)};selected=game.home},enabled=!saving&&GlobalCampaignEngine.perk(game,"ANNEX")){Text("接管所选领地（爽文）")}}
      }
     }
     if(s.kind!="country")TextButton(onClick={select(AtlasSelection("country",id))}){Text("打开所属国家")}

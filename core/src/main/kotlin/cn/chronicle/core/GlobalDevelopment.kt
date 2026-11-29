@@ -25,6 +25,7 @@ object GlobalDevelopmentEngine {
  fun advance(c:GlobalCampaign):GlobalCampaign{
   var completed=0
   val next=c.countries.mapValues{(id,old)->
+   if(id in c.fallenStates)return@mapValues old
    var n=old
    old.research?.let{r->if(r.dueYear<=c.year){
     n=n.copy(technology=n.technology+(r.field to ((n.technology[r.field]?:0)+1).coerceAtMost(5)),research=null)

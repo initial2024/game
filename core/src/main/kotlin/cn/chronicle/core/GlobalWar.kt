@@ -52,7 +52,7 @@ object GlobalWarEngine{
   c.units.filter{unitProblem(atlas,c,target,it.id,borders)==null}
  fun problem(atlas:GlobalAtlas,c:GlobalCampaign,target:String,borders:GlobalBorderIndex=GlobalBorderIndex(atlas),attacker:String=c.home):String?{
   val owners=GlobalCampaignEngine.owners(atlas,c);val defender=owners[target]?:return "目标不存在"
-  if(attacker !in c.countries||attacker==defender)return "须选择外国领地"
+  if(attacker !in c.countries||attacker==defender||attacker in c.fallenStates)return "须由存续国家选择外国领地"
   if(c.year>=9999||c.wars.size>=maxWars)return "达到战争或年份上限"
   if(GlobalPeaceEngine.active(c,attacker,defender))return "停战协议尚未到期"
   if(c.wars.any{it.target==target})return "目标已有战事"
@@ -61,8 +61,8 @@ object GlobalWarEngine{
   if(related.any{it.attacker!=attacker||it.defender!=defender})return "相关国家已有其他战事"
   if(related.size>=3)return "同一交战双方最多3条战线"
   if(related.any{it.participantIds.isEmpty()||it.seaRoute!=null})return "国家动员或登陆战不能同时增设战线"
-  if(related.size>=owners.values.count{it==defender}-1)return "须保留对方最后一块领地"
-  if(owners.values.count{it==defender}<=1)return "本版暂不支持吞并最后一块领地"
+  val reserve=if(GlobalStateSuccession.canEliminate(c,defender))0 else 1
+  if(related.size>=owners.values.count{it==defender}-reserve)return "没有可争夺的剩余领地（保护玩家或未开启灭国）"
   if(!borders.reaches(owners,attacker,target)&&landingRoute(atlas,c,attacker,target)==null)return "无陆地接壤或本年架空登陆资格"
   if(c.countries.getValue(attacker).treasury<cost)return "动员资金不足"
   if(relation(c,attacker,defender)>=80)return "当前友好关系不允许发动战争"
@@ -121,7 +121,7 @@ object GlobalWarEngine{
    val participants=w.participantIds
    val attacking=x.units.filter{it.id in participants}
    val unitValid=attacking.size==participants.size&&attacking.all{it.owner==w.attacker&&owners[it.region]==w.attacker&&it.region in borders.neighbors(w.target)&&it.readiness>=30}
-   val valid=unitValid&&owners[w.target]==w.defender&&owners.values.count{it==w.defender}>1&&(borders.reaches(owners,w.attacker,w.target)||validLanding(atlas,x,w))
+   val valid=unitValid&&owners[w.target]==w.defender&&(owners.values.count{it==w.defender}>1||GlobalStateSuccession.canEliminate(x,w.defender))&&(borders.reaches(owners,w.attacker,w.target)||validLanding(atlas,x,w))
    var result="战事因归属或通路变化中止"
    if(valid){
     val rng=Random(c.seed xor c.year.toLong()*32452843L xor w.target.hashCode().toLong())
@@ -147,7 +147,7 @@ object GlobalWarEngine{
    if(attacking.isNotEmpty()&&valid)result+="；参战编制战备下降，胜利后进驻目标"
    x=note(x.copy(warHistory=(x.warHistory+GlobalWarRecord(w.attacker,w.defender,w.target,c.year,result)).takeLast(historyLimit)),"【战事】${a.name} / ${d.name}：$result。")
   }
-  return GlobalTerritoryHistory.record(c,x)
+  return GlobalTerritoryHistory.record(c,GlobalStateSuccession.reconcile(atlas,c,x))
  }
  fun advance(atlas:GlobalAtlas,c:GlobalCampaign):GlobalCampaign{
   val borders=GlobalBorderIndex(atlas)
@@ -158,7 +158,7 @@ object GlobalWarEngine{
   var started=0
   for(attacker in x.countries.keys.sorted()){
    if(started>=2||x.wars.size>=maxWars)break
-   if(attacker==x.home&&GlobalLifeEngine.canGovern(x)||busy(x,attacker))continue
+   if(attacker in x.fallenStates||attacker==x.home&&GlobalLifeEngine.canGovern(x)||busy(x,attacker))continue
    val n=x.countries.getValue(attacker)
    if(n.stability<65||n.treasury<cost+60)continue
    val rng=Random(c.seed xor c.year.toLong()*49979687L xor attacker.hashCode().toLong())

@@ -5,7 +5,7 @@ object GlobalTradeEngine {
  private fun note(c:GlobalCampaign,s:String)=c.copy(notes=(c.notes+s).takeLast(32))
  private fun conflict(c:GlobalCampaign,target:String)=c.wars.any{(it.attacker==c.home&&it.defender==target)||(it.attacker==target&&it.defender==c.home)}||c.seaConflict?.let{(it.attacker==c.home&&it.defender==target)||(it.attacker==target&&it.defender==c.home)}==true
  fun problem(c:GlobalCampaign,target:String):String?=when{
-  target==c.home||target !in c.countries->"请选择外国"
+  target==c.home||target !in c.countries||target in c.fallenStates->"请选择存续外国"
   target in c.tradePartners->"已有贸易协议"
   c.tradePartners.size>=20->"贸易协议已达上限"
   (c.diplomacy[target]?:50)<60->"外交关系须达到60"
@@ -22,7 +22,7 @@ object GlobalTradeEngine {
   GlobalLifeEngine.requireGovern(c);require(target in c.tradePartners)
   return note(c.copy(tradePartners=c.tradePartners-target),"【贸易】终止贸易协议。")
  }
- fun active(c:GlobalCampaign,target:String)=target in c.tradePartners&&(c.diplomacy[target]?:50)>=60&&!conflict(c,target)
+ fun active(c:GlobalCampaign,target:String)=target !in c.fallenStates&&target in c.tradePartners&&(c.diplomacy[target]?:50)>=60&&!conflict(c,target)
  internal fun settle(c:GlobalCampaign,blockedPairs:Set<Pair<String,String>> = emptySet()):GlobalCampaign{
   if(c.tradePartners.isEmpty())return c
   val states=c.countries.toMutableMap();var total=0L

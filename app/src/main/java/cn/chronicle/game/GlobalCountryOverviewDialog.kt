@@ -20,7 +20,8 @@ import cn.chronicle.core.*
  }
  AlertDialog(onDismissRequest=onClose,title={Text("天下形势")},text={Column(Modifier.fillMaxWidth().heightIn(max=460.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
   Text("${c.year}年${c.month+1}月 · 有归属领地国家 ${data.count{it.currentRegions>0}} · 无归属领地 ${data.count{it.currentRegions==0}}",style=MaterialTheme.typography.bodySmall)
-  Text("按行政区数量而非土地面积统计；无领地不等于完整灭国机制。",style=MaterialTheme.typography.bodySmall)
+  if(c.stateHistory.isNotEmpty())Text("最近兴衰："+c.stateHistory.last().let{r->"${r.year}年${r.month+1}月 · ${c.countries[r.country]?.name?:r.country} · ${if(r.restored)"复国"else"亡国"}"},style=MaterialTheme.typography.bodySmall)
+  Text("按行政区数量而非土地面积统计；亡国身份保留，支持释放原属领地复国。",style=MaterialTheme.typography.bodySmall)
   OutlinedTextField(query,{query=it.take(120)},label={Text("搜索国家")},singleLine=true,modifier=Modifier.fillMaxWidth())
   Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("疆域","国库","人口").forEach{kind->FilterChip(sorting==kind,{sorting=kind},label={Text(kind)})}}
   if(filtered.isEmpty())Text("没有匹配国家")
