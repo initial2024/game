@@ -199,7 +199,7 @@ jobs:
           expected="fd1025cdc4d99c82720d6af49812d6b0491c5be03305a086608d97f0615fa768"
           if [ "$cert" != "$expected" ]; then echo 'BLOCKED_SIGNING_CERTIFICATE_MISMATCH'; exit 1; fi
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/chronicle-badging.txt"
-          grep -q "^package: name='cn.chronicle.shanhe' versionCode='15' versionName='0.8.2'" "$RUNNER_TEMP/chronicle-badging.txt" || { echo 'BLOCKED_RELEASE_VERSION_OR_PACKAGE_MISMATCH'; exit 1; }
+          grep -q "^package: name='cn.chronicle.shanhe' versionCode='16' versionName='0.8.3'" "$RUNNER_TEMP/chronicle-badging.txt" || { echo 'BLOCKED_RELEASE_VERSION_OR_PACKAGE_MISMATCH'; exit 1; }
           unzip -Z1 "$apk" > "$RUNNER_TEMP/chronicle-files.txt"
           grep -q '^lib/arm64-v8a/' "$RUNNER_TEMP/chronicle-files.txt" || { echo 'BLOCKED_MISSING_ARM64'; exit 1; }
           if grep -Eq '^lib/(x86_64|x86|armeabi-v7a)/' "$RUNNER_TEMP/chronicle-files.txt"; then echo 'BLOCKED_WRONG_ABI'; exit 1; fi
@@ -209,7 +209,7 @@ jobs:
           echo "VERIFIED_RELEASE_SOURCE_SHA=$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         with:
-          name: chronicle-0.8.2-arm64-stable-signed
+          name: chronicle-0.8.3-arm64-stable-signed
           path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
           compression-level: 9
       - name: Publish verified ARM64 APK to apk-preview
@@ -221,12 +221,12 @@ jobs:
           worktree="$RUNNER_TEMP/chronicle-apk-preview"
           git fetch origin refs/heads/apk-preview:refs/remotes/origin/apk-preview
           git worktree add --detach "$worktree" refs/remotes/origin/apk-preview
-          cp "$apk" "$worktree/chronicle-ai-0.8.2-arm64.apk"
-          python3 - "$apk" "$worktree/chronicle-ai-0.8.2-build.json" <<'PY'
+          cp "$apk" "$worktree/chronicle-ai-0.8.3-arm64.apk"
+          python3 - "$apk" "$worktree/chronicle-ai-0.8.3-build.json" <<'PY'
           import hashlib, json, os, pathlib, sys
           apk=pathlib.Path(sys.argv[1]); out=pathlib.Path(sys.argv[2])
           out.write_text(json.dumps({
-            "version":"0.8.2", "versionCode":15, "applicationId":"cn.chronicle.shanhe",
+            "version":"0.8.3", "versionCode":16, "applicationId":"cn.chronicle.shanhe",
             "source_sha":os.environ["GITHUB_SHA"], "workflow_run_id":os.environ["GITHUB_RUN_ID"],
             "signed":True,
             "certificate_sha256":"fd1025cdc4d99c82720d6af49812d6b0491c5be03305a086608d97f0615fa768",
@@ -236,10 +236,10 @@ jobs:
           PY
           git -C "$worktree" config user.name "github-actions[bot]"
           git -C "$worktree" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C "$worktree" add chronicle-ai-0.8.2-arm64.apk chronicle-ai-0.8.2-build.json
-          git -C "$worktree" diff --cached --quiet || git -C "$worktree" commit -m "release: verified Chronicle AI 0.8.2 ARM64 $GITHUB_SHA"
+          git -C "$worktree" add chronicle-ai-0.8.3-arm64.apk chronicle-ai-0.8.3-build.json
+          git -C "$worktree" diff --cached --quiet || git -C "$worktree" commit -m "release: verified Chronicle AI 0.8.3 ARM64 $GITHUB_SHA"
           git -C "$worktree" push origin HEAD:refs/heads/apk-preview
-          echo 'PUBLISHED=chronicle-ai-0.8.2-arm64.apk'
+          echo 'PUBLISHED=chronicle-ai-0.8.3-arm64.apk'
       - if: always()
         run: rm -f "$CHRONICLE_KEYSTORE"
 

@@ -40,13 +40,29 @@ class ReleaseSmokeTest {
   throw IllegalStateException("Release condition timed out: $stage",lastFailure)
  }
  private fun recoverLauncherAnr(stage:String):Boolean{
-  val popup=device.findObject(By.res("android","alertTitle").text("Quickstep isn't responding"))?:return false
-  check(popup.applicationPackage=="android"){"Unexpected ANR dialog owner"}
-  val waitAction=device.findObject(By.res("android","aerr_wait"))?:error("Quickstep ANR lacks its Wait control")
-  println("RELEASE_QUICKSTEP_RECOVERY stage=$stage")
-  waitAction.click()
-  device.waitForIdle(700)
-  return true
+  val selector=By.res("android","alertTitle").text("Quickstep isn't responding")
+  repeat(3){attempt->
+   val popup=device.findObject(selector)?:return false
+   try{
+    check(popup.applicationPackage=="android"){"Unexpected ANR dialog owner"}
+    val waitAction=device.findObject(By.res("android","aerr_wait"))
+    if(waitAction==null){
+     if(!device.hasObject(selector))return false
+     android.os.SystemClock.sleep(150)
+     return@repeat
+    }
+    check(waitAction.applicationPackage=="android"){"Unexpected Wait control owner"}
+    waitAction.click()
+    println("RELEASE_QUICKSTEP_RECOVERY stage=$stage")
+    device.waitForIdle(700)
+    return true
+   }catch(e:androidx.test.uiautomator.StaleObjectException){
+    println("RELEASE_QUICKSTEP_STALE_REQUERY stage=$stage attempt=${attempt+1}")
+    android.os.SystemClock.sleep(150)
+   }
+  }
+  check(!device.hasObject(selector)){"Persistent Quickstep ANR could not be recovered"}
+  return false
  }
  internal fun click(selector:BySelector,scroll:Boolean=true){
   repeat(if(scroll)14 else 1){attempt->
