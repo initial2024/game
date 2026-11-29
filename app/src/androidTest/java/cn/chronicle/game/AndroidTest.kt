@@ -175,11 +175,23 @@ class ScreenTest {
   compose.onNodeWithText("解析并预览").performScrollTo().performClick()
   compose.waitUntil(10000){compose.onAllNodesWithText("确认执行").fetchSemanticsNodes().isNotEmpty()};screenshot("custom-action")
   compose.onNodeWithText("确认执行").assertIsDisplayed().performClick()
-  compose.waitUntil(30000){vm.state.value.world?.projects?.any {it.kind=="FARM"}==true}
-  compose.onNodeWithText("朝政",useUnmergedTree=true).performClick();compose.onNodeWithText("国库",useUnmergedTree=true).assertIsDisplayed();screenshot("court")
-  compose.onNodeWithText("世界",useUnmergedTree=true).performClick();compose.onNodeWithText("地区",useUnmergedTree=true).assertIsDisplayed();screenshot("world")
+  // World publication can precede task-finally clearing busy; navigation is disabled until then.
+   compose.waitUntil(30000){!vm.state.value.busy&&!vm.state.value.clockCommitting&&vm.state.value.world?.projects?.any {it.kind=="FARM"}==true}
+  val court=compose.onNodeWithTag("nav-1")
+   court.assertIsEnabled().performClick()
+   try {
+    court.assertIsSelected()
+    compose.onNodeWithText("国库",useUnmergedTree=true).performScrollTo().assertIsDisplayed()
+   } catch(e:AssertionError) {
+    println("COURT_NAV_FAILURE busy=${vm.state.value.busy} committing=${vm.state.value.clockCommitting} revision=${vm.state.value.world?.revision} message=${vm.state.value.message}")
+    compose.onRoot(useUnmergedTree=true).printToLog("CHRONICLE_COURT_SEMANTICS")
+    screenshot("court-navigation-failure")
+    throw e
+   }
+   screenshot("court")
+  compose.onNodeWithTag("nav-2").assertIsEnabled().performClick();compose.onNodeWithTag("nav-2").assertIsSelected();compose.onNodeWithText("地区",useUnmergedTree=true).performScrollTo().assertIsDisplayed();screenshot("world")
   compose.onNodeWithText("宗室",useUnmergedTree=true).performClick();compose.onNodeWithText("宗室与家族").assertIsDisplayed();screenshot("family")
-  compose.onNodeWithText("档案",useUnmergedTree=true).performClick();compose.onNodeWithText("纪年存档").assertIsDisplayed();screenshot("archive")
+  compose.onNodeWithTag("nav-3").assertIsEnabled().performClick();compose.onNodeWithTag("nav-3").assertIsSelected();compose.onNodeWithText("纪年存档").performScrollTo().assertIsDisplayed();screenshot("archive")
   compose.onNodeWithContentDescription("关闭反馈").performClick();compose.onNodeWithText("模型",useUnmergedTree=true).performScrollTo().performClick();compose.onNodeWithText("搜索、下载与管理模型").performScrollTo().performClick();compose.waitUntil(15000){runCatching {compose.onNodeWithText("离线模型中心").assertIsDisplayed();true}.getOrDefault(false)};compose.onNodeWithText("模型库",useUnmergedTree=true).performClick();screenshot("models");compose.onNodeWithText("完成").performClick()
  }
 }
