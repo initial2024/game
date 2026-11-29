@@ -119,7 +119,26 @@ class ModelManager(private val app:Context) {
  private var pendingAutoLoad=false
  init {scope.launch {ModelTransfer.state.collect {transfer->if(transfer.serial!=0L){mutable.value=mutable.value.copy(status=transfer.message,working=transfer.working,progress=transfer.progress,exists=model.exists(),paused=partial.exists());if(transfer.completed&&transfer.autoLoad&&!isLoaded){pendingAutoLoad=true;if(foreground){pendingAutoLoad=false;load()}}}}}}
  fun resumed(){foreground=true;if(pendingAutoLoad){pendingAutoLoad=false;load()}}
- fun download(spec:ModelSpec=ModelCatalog.builtIn.first(),autoLoad:Boolean=true){if(mutable.value.working||isLoaded||ModelTransfer.state.value.working)return;runCatching {ModelTransfer.start(app,spec,downloadSource,autoLoad)}.onFailure {update("下载未启动：${it.message}")}}
+ fun download(spec:ModelSpec=ModelCatalog.builtIn.first(),autoLoad:Boolean=true){
+  if(mutable.value.working||ModelTransfer.state.value.working)return
+  if(isLoaded){update("模型正在内存中，请先卸载再下载");return}
+  runCatching {ModelTransfer.start(app,spec,downloadSource,autoLoad)}.onFailure {update("下载未启动：${it.message}")}
+ }
+ fun replaceDownload(spec:ModelSpec,autoLoad:Boolean){
+  if(mutable.value.working||ModelTransfer.state.value.working)return
+  if(!isLoaded){download(spec,autoLoad);return}
+  update("正在释放旧模型，随后启动下载",true)
+  cancel()
+  scope.launch{
+   try{
+    gate.withLock{
+     backend.unload();mutable.value=mutable.value.copy(loaded=false)
+     withContext(Dispatchers.Main.immediate){ModelTransfer.start(app,spec,downloadSource,autoLoad)}
+    }
+   }catch(e:CancellationException){throw e}catch(e:Exception){update("下载未启动：${e.message}")}
+   finally{if(!ModelTransfer.state.value.working)mutable.value=mutable.value.copy(working=false)}
+  }
+ }
  fun pauseDownload(){ModelTransfer.pause()}
  fun import(uri:Uri) {
   if(mutable.value.working||isLoaded||ModelTransfer.state.value.working) return
@@ -312,12 +331,12 @@ class ModelManager(private val app:Context) {
    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
     when(section){
      0->{Text(manager.deviceText());Text(advice.text)
-      advice.model?.let {spec->Button(onClick={propose(spec)},enabled=!state.working&&!state.loaded){Text("推荐：${spec.label} · ${spec.bytes/1048576} MiB")}}
+      advice.model?.let {spec->Button(onClick={propose(spec)},enabled=!state.working){Text("推荐：${spec.label} · ${spec.bytes/1048576} MiB")}}
       TextButton(onClick={advice=manager.advice()}){Text("重新检测手机内存")}
       TextButton(onClick={manager.threads=advice.threads;manager.contextLimit=advice.context;threads=advice.threads.toFloat();context=advice.context.toFloat()}){Text("采用建议线程与上下文")}
       Text("推荐来自内存预算估算，不代表手机性能实测。GGUF 的架构与聊天模板须经实际加载验证。搜索不限制模型家族。",style=MaterialTheme.typography.bodySmall)
       Text(if(BuildConfig.EXPERIMENTAL_ENGINE)"实验引擎：Qwen3／Qwen3MoE／OLMoE 架构候选。MoE 内存按全部权重估算，非激活参数。"else"稳定引擎：Qwen3 1.7B 与新 MoE 尚待实验版本验收。",style=MaterialTheme.typography.bodySmall)
-      ModelCatalog.available(BuildConfig.EXPERIMENTAL_ENGINE).forEach {spec->OutlinedButton(onClick={propose(spec)},enabled=!state.working&&!state.loaded,modifier=Modifier.fillMaxWidth()){Text("${spec.label} · ${spec.bytes/1048576} MiB")}}
+      ModelCatalog.available(BuildConfig.EXPERIMENTAL_ENGINE).forEach {spec->OutlinedButton(onClick={propose(spec)},enabled=!state.working,modifier=Modifier.fillMaxWidth()){Text("${spec.label} · ${spec.bytes/1048576} MiB")}}
       var research by rememberSaveable{mutableStateOf(false)}
       HorizontalDivider()
       TextButton(onClick={research=!research}){Text(if(research)"收起 MobileMoE 研究候选"else"查看 MobileMoE 研究候选（3）")}
@@ -346,7 +365,7 @@ class ModelManager(private val app:Context) {
        if(hub.files.isEmpty()&&!hub.busy)Text("当前目录页未找到GGUF；可以继续加载目录页。Safetensors等文件不能直接安装。")
        hub.files.drop(page*4).take(4).forEach {f->OutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp)){Text(f.path);Text("${f.bytes/1048576} MiB · SHA256 ${f.sha256.take(12)}…",style=MaterialTheme.typography.labelSmall)
         val spec=runCatching {HubCatalog.spec(r,f)}.getOrNull();if(spec==null)Text(f.blocked.ifBlank {if(r.gated)"需先在官网授权并手动导入"else"许可或目录信息不足，请核对官网后导入"},style=MaterialTheme.typography.labelSmall)
-        Button(onClick={spec?.let(::propose)},enabled=spec!=null&&!state.working&&!state.loaded){Text("下载并安装")}
+        Button(onClick={spec?.let(::propose)},enabled=spec!=null&&!state.working){Text("下载并安装")}
        }}}
        Row{TextButton(onClick={page--},enabled=page>0){Text("上页")};TextButton(onClick={page++},enabled=(page+1)*4<hub.files.size){Text("下页")};if(hub.fileNext!=null&&hub.files.size<1000)TextButton(onClick={manager.openRepository(r.id,true)},enabled=!hub.busy){Text("加载目录")}}
       }
@@ -364,9 +383,9 @@ class ModelManager(private val app:Context) {
     }
    }
    if(state.exists) {
-    manager.installedDownload()?.let {spec->TextButton(onClick={propose(spec)},enabled=!state.working&&!state.loaded,modifier=Modifier.testTag("redownload-installed-model")){Text("重新下载：${spec.label}")}}
+    manager.installedDownload()?.let {spec->TextButton(onClick={propose(spec)},enabled=!state.working,modifier=Modifier.testTag("redownload-installed-model")){Text("重新下载：${spec.label}")}}
     if(manager.installedDownload()==null)Text("当前模型来自本地导入或旧版本；如需重新下载，请从推荐或模型库中选择相同GGUF。",style=MaterialTheme.typography.bodySmall)
-    if(state.loaded)Text("重新下载前请先卸载内存，已存档内容不会删除。",style=MaterialTheme.typography.labelSmall)
+    if(state.loaded)Text("选择下载后将先释放旧模型；校验成功前保留旧文件及所有存档。",style=MaterialTheme.typography.labelSmall)
    }
    Row{TextButton(onClick={manager.load()},enabled=state.exists&&!state.working&&!state.loaded){Text("加载已安装")};TextButton(onClick={vm.cancelAi();manager.unloadAsync()},enabled=state.loaded){Text("卸载内存")};TextButton(onClick={manager.delete()},enabled=!state.working){Text("移除文件")}}
   }}
@@ -376,6 +395,9 @@ class ModelManager(private val app:Context) {
   Text("下载源：切换镜像仍使用清单中的固定SHA-256，校验失败不安装。ModelScope仅映射官方Qwen；其他仓库可用HF Mirror或原站。",style=MaterialTheme.typography.bodySmall)
   ModelTransfer.sources.forEach {(id,label)->FilterChip(selected=source==id,onClick={source=id;manager.downloadSource=id},label={Text(label)})}
   TextButton(onClick={ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/${spec.repo}")))}){Text("查看仓库与许可")}
-  Row{Checkbox(accepted,{accepted=it});Text("我已核对许可并同意下载",Modifier.padding(top=12.dp),style=MaterialTheme.typography.bodySmall)}
- }},confirmButton={TextButton(onClick={manager.download(spec,autoLoad);install=null},enabled=accepted){Text("下载并安装")}},dismissButton={TextButton(onClick={install=null}){Text("取消")}})}
+  Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Checkbox(accepted,{accepted=it});TextButton(onClick={accepted=!accepted}){Text("我已核对许可并同意下载")}}
+  if(state.loaded)Text("确认后先卸载运行中的模型，下载失败仍保留原模型文件。",style=MaterialTheme.typography.bodySmall)
+  Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Checkbox(autoLoad,{autoLoad=it});Text("安装后自动加载")}
+  if(!accepted)Text("请先勾选许可确认，再点击下方下载。",style=MaterialTheme.typography.labelSmall)
+ }},confirmButton={TextButton(onClick={vm.cancelAi();manager.replaceDownload(spec,autoLoad);install=null},enabled=accepted&&!state.working){Text("下载并安装")}},dismissButton={TextButton(onClick={install=null}){Text("取消")}})}
 }

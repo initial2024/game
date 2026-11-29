@@ -54,7 +54,7 @@ class ModelDownloadService:Service(){
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
   if(intent?.action=="PAUSE"){ModelTransfer.pause();return START_NOT_STICKY}
   if(task?.isActive==true)return START_NOT_STICKY
-  val spec=runCatching {SaveJson.decodeFromString<ModelSpec>(intent?.getStringExtra("spec")?:"").also {it.verify()}}.getOrNull()?:run {stopSelf();return START_NOT_STICKY}
+  val spec=runCatching {SaveJson.decodeFromString<ModelSpec>(intent?.getStringExtra("spec")?:"").also {it.verify()}}.getOrNull()?:run {ModelTransfer.state.value=ModelTransfer.state.value.copy(working=false,completed=false,message="下载请求失效，请重新选择模型");stopSelf();return START_NOT_STICKY}
   val source=intent!!.getStringExtra("source")?:"auto"
   val foreground=notification("连接并核对下载源",0f,true)
   if(Build.VERSION.SDK_INT>=29)startForeground(1701,foreground,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)else startForeground(1701,foreground)
@@ -100,5 +100,5 @@ class ModelDownloadService:Service(){
   return START_NOT_STICKY
  }
  override fun onTimeout(startId:Int,fgsType:Int){ModelTransfer.pause();stopSelf()}
- override fun onDestroy(){if(ModelTransfer.state.value.working)ModelTransfer.pause();task?.cancel();scope.cancel();super.onDestroy()}
+ override fun onDestroy(){if(ModelTransfer.state.value.working){ModelTransfer.pause();ModelTransfer.state.value=ModelTransfer.state.value.copy(working=false,paused=true,completed=false,message="下载服务已停止，返回模型中心继续")};task?.cancel();scope.cancel();super.onDestroy()}
 }
