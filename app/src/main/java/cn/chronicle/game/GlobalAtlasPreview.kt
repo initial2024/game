@@ -258,7 +258,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
    }else if(tab=="地区")items(atlas.regions.asSequence().filter{it.sourceName.contains(query,true)||it.id.contains(query,true)||countryName(regionOwner[it.id]).contains(query,true)}.sortedWith(compareBy<AtlasRegion>{it.sourceName}.thenBy{it.id}).take(200).toList(),key={it.id}){region->
     OutlinedButton(onClick={showSearch=false;select(AtlasSelection("region",region.id))},modifier=Modifier.fillMaxWidth().testTag("global-atlas-region-${region.id}")){Column(Modifier.weight(1f)){Text(region.sourceName.ifBlank{region.id});Text("当前归属：${countryName(regionOwner[region.id])}",style=MaterialTheme.typography.labelSmall)}}
    }else items(atlas.cities.filter{(selected.isEmpty()||regionOwner[it.regionId]==selected)&&(it.name.contains(query,true)||it.id.contains(query,true))}.sortedBy{it.name},key={it.id}){c->
-    OutlinedButton(onClick={showSearch=false;select(AtlasSelection("city",c.id));if(!nearby)camera.value=AtlasCamera(4.0,c.point.lon+180,90-c.point.lat)},modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text(c.name.ifBlank{c.id});Text(countryName(c.regionId?.let{regionOwner[it]}),style=MaterialTheme.typography.labelSmall)}}
+    OutlinedButton(onClick={showSearch=false;select(AtlasSelection("city",c.id));if(!nearby)camera.value=AtlasCamera(4.0,c.point.lon+180,90-c.point.lat)},modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text(c.name.ifBlank{c.id}+(if(GlobalSyntheticCities.generated(c.id))" · 架空城邑"else""));Text(countryName(c.regionId?.let{regionOwner[it]}),style=MaterialTheme.typography.labelSmall)}}
    }
   }
  }},confirmButton={TextButton(onClick={showSearch=false}){Text("关闭")}})
@@ -514,7 +514,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
       val rid=r?.id?:c?.regionId
       if(atlas.countryLevel)Text("此底图没有独立行政区统计；国库与全国人口不作为地方数据。",style=MaterialTheme.typography.bodySmall)
       else if(rid!=null){val local=GlobalRegionalEconomy.localEstimate(atlas,game,rid);ChronicleStatGrid(listOf("地区估算人口" to local.population.toString(),"地区城市数" to local.cities.toString(),"地区开发" to "${game.regionalDevelopment[rid]?:0}/5"));Text("按模拟区域权重分配全国人口；不是历史统计。",style=MaterialTheme.typography.bodySmall)}
-      if(c!=null)Text("本城市发展：${game.cities.getValue(c.id).development}/10")
+      if(c!=null){Text("本城市发展：${game.cities.getValue(c.id).development}/10");if(GlobalSyntheticCities.generated(c.id))Text("模拟生成的城邑，并非真实历史城市位置。",style=MaterialTheme.typography.labelSmall)}
       TextButton(onClick={picked=AtlasSelection("country",id)}){Text("查看所属国家数据")}
      }
      val economyRegion=r?.id?:c?.regionId

@@ -217,6 +217,8 @@ class GlobalCampaignDeviceTest {
    val medieval=store.openBuiltin(BuiltinAtlasPreset.MEDIEVAL)
    val modern=store.openBuiltin()
    assertEquals(84,ancient.atlas.countries.size);assertEquals(86,ancient.atlas.regions.size)
+   assertTrue(ancient.atlas.cities.isNotEmpty());assertTrue(ancient.atlas.cities.all{GlobalSyntheticCities.generated(it.id)})
+   assertEquals(ancient.atlas.cities,store.openBuiltin(BuiltinAtlasPreset.ANCIENT).atlas.cities)
    assertEquals(128,medieval.atlas.countries.size);assertEquals(132,medieval.atlas.regions.size)
    assertTrue(ancient.atlas.countries.any{it.sourceName=="汉帝国"})
    assertTrue(medieval.atlas.countries.any{it.sourceName=="宋"})

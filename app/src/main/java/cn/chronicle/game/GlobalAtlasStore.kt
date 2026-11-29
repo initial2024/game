@@ -31,8 +31,9 @@ internal class GlobalAtlasStore(private val context:Context,slot:Int,private val
  private fun safeName(name:String?)=name?.filterNot{it.isISOControl()||it=='/'||it=='\\'}?.trim()?.take(100)?.takeIf{it.isNotBlank()}
  private fun readName(hash:String):String?=try{safeName(read(AtomicFile(path(hash,".name")).openRead(),512).toString(Charsets.UTF_8))}catch(_:Exception){null}
  fun import(input:InputStream,displayName:String?=null,scenario:AtlasScenario?=null):SavedGlobalAtlas = synchronized(ioLock) {
-  val bytes=read(input,16*1024*1024);val atlas=GlobalAtlasImport.parse(bytes);val hash=digest(bytes)
-  val campaign=readCampaign(atlas,hash)
+  val bytes=read(input,16*1024*1024);val source=GlobalAtlasImport.parse(bytes);val hash=digest(bytes)
+  val atlas=GlobalSyntheticCities.enrich(source,hash)
+  val campaign=readCampaign(source,atlas,hash)
   write(AtomicFile(path(hash,".map")),bytes)
   // Optional presentation metadata must not affect atlas identity or campaign durability.
   if(readName(hash)==null)safeName(displayName)?.let{name->runCatching{write(AtomicFile(path(hash,".name")),name.toByteArray(Charsets.UTF_8))}}
@@ -50,8 +51,9 @@ internal class GlobalAtlasStore(private val context:Context,slot:Int,private val
  fun openStored(hash:String):SavedGlobalAtlas = synchronized(ioLock){
   val bytes=read(AtomicFile(path(hash,".map")).openRead(),16*1024*1024)
   require(digest(bytes)==hash){"本地地图完整性检查失败"}
-  val atlas=GlobalAtlasImport.parse(bytes)
-  val campaign=readCampaign(atlas,hash)
+  val source=GlobalAtlasImport.parse(bytes)
+  val atlas=GlobalSyntheticCities.enrich(source,hash)
+  val campaign=readCampaign(source,atlas,hash)
   // Do not change the current map if the atlas or its campaign fails validation.
   val saved=SavedGlobalAtlas(atlas,hash,campaign,powerFantasy,BuiltinGlobalAtlas.identify(context,hash),readScenario(hash))
   if(readPointer(pointer)!=hash)write(pointer,hash.toByteArray())
@@ -68,10 +70,12 @@ internal class GlobalAtlasStore(private val context:Context,slot:Int,private val
  private val scenarioSuffix get()=if(powerFantasy)".power.scenario"else ".scenario"
  private fun readScenario(hash:String):AtlasScenario?=try{val parts=read(AtomicFile(path(hash,scenarioSuffix)).openRead(),128).toString(Charsets.UTF_8).split("\n");require(parts.size==2);AtlasScenario(parts[0],parts[1].toInt())}catch(_:java.io.FileNotFoundException){null}
  private val campaignSuffix get()=if(powerFantasy)".power.campaign.json" else ".campaign.json"
- private fun readCampaign(atlas:GlobalAtlas,hash:String):GlobalCampaign? {
+ private fun readCampaign(source:GlobalAtlas,atlas:GlobalAtlas,hash:String):GlobalCampaign? {
   val f=AtomicFile(path(hash,campaignSuffix))
   val bytes=try{read(f.openRead(),16*1024*1024)}catch(e:java.io.FileNotFoundException){return null}
-  return SaveJson.decodeFromString(GlobalCampaign.serializer(),bytes.toString(Charsets.UTF_8)).also{GlobalCampaignEngine.verify(atlas,it,hash);require(it.powerFantasy==powerFantasy){"存档模式不匹配"}}
+  val original=SaveJson.decodeFromString(GlobalCampaign.serializer(),bytes.toString(Charsets.UTF_8))
+  require(original.powerFantasy==powerFantasy){"存档模式不匹配"}
+  return GlobalSyntheticCities.migrate(source,atlas,original,hash).also{GlobalCampaignEngine.verify(atlas,it,hash)}
  }
  fun save(atlas:GlobalAtlas,hash:String,c:GlobalCampaign)=synchronized(ioLock){require(c.powerFantasy==powerFantasy){"不得覆盖其他模式存档"};GlobalCampaignEngine.verify(atlas,c,hash);write(AtomicFile(path(hash,campaignSuffix)),SaveJson.encodeToString(GlobalCampaign.serializer(),c).toByteArray())}
 }
