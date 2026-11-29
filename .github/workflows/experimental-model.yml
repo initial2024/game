@@ -10,6 +10,7 @@ on:
       - 'app/src/androidTest/java/cn/chronicle/game/Experimental*Test.kt'
       - 'core/src/main/kotlin/cn/chronicle/core/GgufPreflight.kt'
       - 'scripts/run-device-tests.sh'
+      - 'scripts/run-experimental-model-gate.sh'
   workflow_dispatch:
 permissions:
   contents: read
@@ -85,12 +86,7 @@ jobs:
             adb push "$RUNNER_TEMP/candidate.gguf" /sdcard/Android/data/cn.chronicle.shanhe/files/candidate.gguf
             adb push "$RUNNER_TEMP/moe.gguf" /sdcard/Android/data/cn.chronicle.shanhe/files/moe.gguf
             adb push "$RUNNER_TEMP/moe-manifest.json" /sdcard/Android/data/cn.chronicle.shanhe/files/moe-manifest.json
-            dense_status=0
-            moe_status=0
-            bash scripts/run-device-tests.sh cn.chronicle.game.ExperimentalModelTest "$RUNNER_TEMP/experimental-model-report" || dense_status=$?
-            bash scripts/run-device-tests.sh cn.chronicle.game.ExperimentalMoeTest "$RUNNER_TEMP/experimental-moe-report" || moe_status=$?
-            printf 'dense_status=%s\nmoe_status=%s\n' "$dense_status" "$moe_status" | tee "$RUNNER_TEMP/model-gate.txt"
-            test "$dense_status" = 0 && test "$moe_status" = 0
+            bash scripts/run-experimental-model-gate.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
