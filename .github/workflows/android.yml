@@ -176,6 +176,10 @@ jobs:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Require final engine promotion before signing
+        run: |
+          echo 'BLOCKED_0_8_3_ENGINE_PROMOTION_AND_ARM64_DEVICE_EVIDENCE_REQUIRED'
+          exit 1
       - name: Require provisioned private signing identity
         shell: bash
         run: |

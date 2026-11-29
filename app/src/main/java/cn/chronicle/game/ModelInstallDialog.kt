@@ -8,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -19,7 +21,7 @@ import cn.chronicle.core.*
  val compatible=problem==null
  val allowed=accepted&&!state.working&&compatible&&ModelSourcePolicy.supports(spec,source)
  Dialog(onDismissRequest=onClose,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
-  Surface(Modifier.fillMaxSize().imePadding()){
+  Surface(Modifier.fillMaxSize().imePadding().semantics { testTagsAsResourceId=true }){
    Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
     Row(verticalAlignment=Alignment.CenterVertically){Text("安装模型",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge);TextButton(onClick=onClose){Text("取消")}}
     Text(spec.label,style=MaterialTheme.typography.titleMedium)

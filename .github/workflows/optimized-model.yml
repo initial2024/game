@@ -14,6 +14,8 @@ on:
       - 'app/src/releaseTest/**'
       - 'scripts/run-device-tests.sh'
       - 'scripts/patch_qwen3moe_tied_output.py'
+      - 'scripts/test_patch_qwen3moe_tied_output.py'
+      - 'scripts/gradle-network-retry.sh'
   workflow_dispatch:
 permissions:
   contents: read
