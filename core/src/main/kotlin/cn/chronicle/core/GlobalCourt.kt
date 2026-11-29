@@ -30,7 +30,7 @@ object GlobalCourtEngine {
   val office=domestic(atlas,c,id);val n=c.countries.getValue(c.home)
   require(office.evidence>0&&office.evidence==office.misconduct&&office.inspectedYear==c.year&&office.generation<10000){"须先取得本年度有效账目证据"}
   val replacement=office.copy(generation=office.generation+1,misconduct=0,evidence=0)
-  return note(c.copy(localOffices=c.localOffices+(id to replacement),countries=c.countries+(c.home to n.copy(treasury=(n.treasury+office.evidence).coerceAtMost(100000000000L),stability=(n.stability+1).coerceAtMost(100)))),"【整饬】按游戏账目追回${office.evidence}，更换地方官。")
+  return note(c.copy(localOffices=c.localOffices+(id to replacement),appointees=c.appointees-("city:"+id),countries=c.countries+(c.home to n.copy(treasury=(n.treasury+office.evidence).coerceAtMost(100000000000L),stability=(n.stability+1).coerceAtMost(100)))),"【整饬】按游戏账目追回${office.evidence}，更换地方官。")
  }
  fun relief(atlas:GlobalAtlas,c:GlobalCampaign,id:String):GlobalCampaign{
   val office=domestic(atlas,c,id);val n=c.countries.getValue(c.home)
@@ -45,7 +45,7 @@ object GlobalCourtEngine {
    val drift=Random(c.seed xor c.year.toLong()*1013L xor id.hashCode().toLong()).nextInt(0,4)
    o.copy(misconduct=(o.misconduct+drift).coerceAtMost(100),evidence=0)
   }
-  return c.copy(localOffices=offices)
+  return GlobalAppointments.prune(atlas,c.copy(localOffices=offices))
  }
  fun verify(atlas:GlobalAtlas,c:GlobalCampaign){
   val ids=atlas.cities.map{it.id}.toSet()
