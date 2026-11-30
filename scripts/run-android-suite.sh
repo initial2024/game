@@ -32,7 +32,17 @@ case "$suite" in
     run_test cn.chronicle.game.ScreenTest,cn.chronicle.game.StorageTest screen-storage
     ;;
   maps-clock)
-    run_test cn.chronicle.game.MapPrimaryDeviceTest primary-map
+    if [[ "$mode" == --list ]]; then
+      run_test cn.chronicle.game.MapPrimaryDeviceTest primary-map
+    else
+      primary_status=0
+      run_test cn.chronicle.game.MapPrimaryDeviceTest primary-map || primary_status=$?
+      adb pull /sdcard/Android/data/cn.chronicle.shanhe/files/map-primary-report "$report_dir/primary-map/viewport" || true
+      if (( primary_status != 0 )); then exit "$primary_status"; fi
+      for evidence in initial-native.json initial-dom-raw.txt initial.png returned-native.json returned-dom-raw.txt returned.png; do
+        test -s "$report_dir/primary-map/viewport/$evidence" || { echo "Missing map viewport evidence: $evidence" >&2; exit 1; }
+      done
+    fi
     run_test cn.chronicle.game.MapIntegrationTest map
     run_test cn.chronicle.game.MapRestartTest restart
     reset_save
