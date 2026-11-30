@@ -69,18 +69,6 @@ class MapIntegrationTest {
   touch("#panel button.listing");println("MAP_AFTER_CITY_TOUCH="+js("JSON.stringify({panel:document.querySelector('#panel').textContent,events:window.__nativeEvents||null,error:window.__mapRenderError||null})"));captureMap("map-after-city-touch");if(expectCityDialog)compose.waitUntil(10000){compose.onAllNodesWithText("城邑名称").fetchSemanticsNodes().isNotEmpty()||compose.onAllNodesWithText("关闭城邑").fetchSemanticsNodes().isNotEmpty()}
  }
 
- @Test fun mapIsPrimaryAndOccupiesViewport(){
-  val vm=ViewModelProvider(compose.activity)[GameViewModel::class.java];compose.waitUntil(30000){vm.state.value.ready}
-  if(vm.state.value.world==null){compose.runOnUiThread{vm.newGame("地图主页验收","君主","综合发展","标准","1847",setting=EraRules.ANCIENT)};compose.waitUntil(30000){vm.state.value.world!=null&&!vm.state.value.busy}}
-  ready(vm)
-  compose.onNodeWithTag("world-map-web").assertIsDisplayed()
-  val height=compose.onNodeWithTag("world-map-web").fetchSemanticsNode().boundsInRoot.height
-  assertTrue("Map must occupy substantial viewport: "+height,height>compose.activity.resources.displayMetrics.heightPixels*.40f)
-  compose.onNodeWithTag("nav-0").performClick()
-  compose.waitUntil(10000){compose.activity.mapController==null}
-  compose.onNodeWithTag("nav-4").performClick();ready(vm)
-  compose.onNodeWithTag("world-map-web").assertIsDisplayed()
- }
  @Test fun countyCityHasWorkingBuildingsAndPersistsAfterConstruction(){
   val vm=ViewModelProvider(compose.activity)[GameViewModel::class.java];compose.waitUntil(30000){vm.state.value.ready}
   createWorld(vm,"府县验收国");if(!vm.state.value.paused)compose.runOnUiThread{vm.toggleClock()};compose.runOnUiThread{vm.message("")}

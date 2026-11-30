@@ -14,6 +14,7 @@ run_test() {
 }
 reset_save() {
   if [[ "$mode" == run ]]; then
+    [[ "${CI:-}" == true && "$(adb shell getprop ro.kernel.qemu | tr -d '\r')$(adb shell getprop ro.boot.qemu | tr -d '\r')" == *1* ]] || { echo 'Refuse reset on non-CI physical device' >&2; exit 2; }
     adb shell am force-stop cn.chronicle.shanhe
     adb shell pm clear cn.chronicle.shanhe
   fi
@@ -31,6 +32,7 @@ case "$suite" in
     run_test cn.chronicle.game.ScreenTest,cn.chronicle.game.StorageTest screen-storage
     ;;
   maps-clock)
+    run_test cn.chronicle.game.MapPrimaryDeviceTest primary-map
     run_test cn.chronicle.game.MapIntegrationTest map
     run_test cn.chronicle.game.MapRestartTest restart
     reset_save
